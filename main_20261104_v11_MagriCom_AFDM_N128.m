@@ -187,10 +187,15 @@ cfg.doppler_vec = 7.1686;
 
 [Tx_signal, Tx_signal_PS_AFDM_eff, ~, ~, ~] = f_AFDM_TxSignal_v2(para, g_ps, P_rrc);
 
-% 每帧只计算一次：由已知发射参考得到主峰功率近似权重，平均值归一化为1。
-% 仅用于理论模板及其导数，不给实际接收功率面再次加权。
+% 发射端匹配滤波参考矩阵：
+% 每列对应一个符号，每列包含 N*L 个采样点
 E_symbol = sum(abs(Tx_signal_PS_AFDM_eff).^2, 1) / (para.N * para.L);
+% 各符号参考波形的平均模平方，结果为 1 × Nsym
+% 在归一化仿真中，将其作为平均功率指标
 weight_symbol = E_symbol.^2;
+% 波形完全匹配、时延和多普勒正确对齐时，
+% 按匹配滤波幅度除以 N*L 的归一化约定，
+% 相关峰模平方与"回波增益模平方 × E_symbol.^2"成正比
 weight_symbol = weight_symbol / mean(weight_symbol);
 cfg.symbol_power_weight = weight_symbol;
 % cfg.symbol_power_weight = ones(size(weight_symbol));

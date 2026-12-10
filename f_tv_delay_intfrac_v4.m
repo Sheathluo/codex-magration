@@ -31,7 +31,7 @@ function y = f_tv_delay_intfrac_v4(x, tau, M)
     % 每个二维临时矩阵最多约 2^18 个元素；double 实矩阵约 2 MiB，
     % 复矩阵约 4 MiB。该值限制单个矩阵，而非所有临时变量的总内存。
     % 若核长本身超过此值，则每块只计算一个输出采样点。
-    maxMatrixElements = 2^18;
+    maxMatrixElements = 2^24;
     kernelLength = 2*M + 1;
     blockSize = max(1, floor(maxMatrixElements / kernelLength));
     m = (-M:M).';

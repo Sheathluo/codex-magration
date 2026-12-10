@@ -1,10 +1,9 @@
 function [RFT_paramenter_esti, RFT_no_paramenter_esti, RFT_map, RFT_map_no] = f_AFDM_RFT_v6(Rx_PS_remove_GPS, ...
-    Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, cfg, para)
+    Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, para)
 % V6：批量计算频域相关与分数徙动，复用所有时延候选的参考频谱。
 % 按窗口内模板能量归一化，消除候选之间平均白噪声功率的差异。
 % 前两个输出分别为相干、非相干估计 [tau*fs_up, fd/delta_f]。
 % 第三、四输出为对应功率面，行对应时延，列对应多普勒。
-% cfg 保留在输入接口中，与 f_AFDM_RFT_v5 的调用方式一致。
 
     num_symbol = para.Nsym;
     num_reference = size(Tx_signal_PS_AFDM_eff, 1);

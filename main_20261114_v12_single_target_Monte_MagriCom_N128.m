@@ -174,8 +174,11 @@ algorithm.Pfa_target = 1e-3;
 
 % 模糊函数存储位置及名称
 % cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_th_fracDelayFracDop_N128_2Nc1_8_L2_Ldelay2_Ldoppler2_v6_20251022.mat';
-% cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_N128_2Nc1_8_L2_Ldelay2_Ldoppler2_v1_20261118.mat';
-cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_N1024_2Nc1_11_L2_Ldelay2_Ldoppler2_v1_20261118.mat';
+cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_N128_2Nc1_8_L2_Ldelay2_Ldoppler2_v1_20261118.mat';
+% cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_N1024_2Nc1_11_L2_Ldelay2_Ldoppler2_v1_20261118.mat';
+if para.Nc == 1024
+    cachePath = './AmbiguFunc/AmbigFunc_pulsedAFDM_N1024_2Nc1_11_L2_Ldelay2_Ldoppler2_v1_20261118.mat';
+end
 
 ambigData = load(cachePath, 'AmbigFunc_pulsedAFDM_noDelayDop');
 AmbigFunc_pulsedAFDM_noDelayDop = ambigData.AmbigFunc_pulsedAFDM_noDelayDop;
@@ -312,7 +315,7 @@ for snr_idx = 1:snr_len
         [~, RFT_noc_paramenter_esti_old] = f_AFDM_RFT_v5(Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, ...
             delay_search_grid, doppler_search_grid, cfg_trail, para);
         [~, RFT_noc_paramenter_esti, ~, ~] = f_AFDM_RFT_v6(Rx_PS_remove_GPS, ...
-            Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, cfg_trail, para);
+            Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, para);
 
         % RFT_noc_paramenter_esti = [0,0];
         RFT_estimation_delay = RFT_noc_paramenter_esti(1);
