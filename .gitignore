@@ -3,6 +3,7 @@ diagnostics/
 otfs_reproduction/
 PDF/
 reference/
+test_code/
 
 .DS_Store
 Thumbs.db

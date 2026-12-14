@@ -58,25 +58,25 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
     % [~, ~, max_page_ML] = ind2sub(size(ML_value_all), max_idx_ML);
     Migration_non = sum(abs(ML_value_all).^2, 3) ./ para.Nsym;
 
-    figure;
-    [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    mesh(X, Y, 10 * log10(abs(ML_value_all(:,:,1)) / max(max(abs(ML_value_all(:,:,1))))));
-    ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    zlabel('Normalized average squared MF');
-    set(gca, 'FontSize', 10);
-    % axis([-inf inf -inf inf -40 2]);
-    title('接收回波匹配滤波结果-粗估计函数');
-
-    figure;
-    [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    mesh(X, Y, 10 * log10(Migration_non / max(max(Migration_non))));
-    ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    zlabel('Normalized average squared MF');
-    set(gca, 'FontSize', 10);
-    % axis([-inf inf -inf inf -40 2]);
-    title('接收回波匹配滤波结果-粗估计函数');
+    % figure;
+    % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
+    % mesh(X, Y, 10 * log10(abs(ML_value_all(:,:,1)) / max(max(abs(ML_value_all(:,:,1))))));
+    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+    % zlabel('Normalized average squared MF');
+    % set(gca, 'FontSize', 10);
+    % % axis([-inf inf -inf inf -40 2]);
+    % title('接收回波匹配滤波结果-粗估计函数');
+    % 
+    % figure;
+    % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
+    % mesh(X, Y, 10 * log10(Migration_non / max(max(Migration_non))));
+    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+    % zlabel('Normalized average squared MF');
+    % set(gca, 'FontSize', 10);
+    % % axis([-inf inf -inf inf -40 2]);
+    % title('接收回波匹配滤波结果-粗估计函数');
 
     % 如果设置不徙动，直接返回匹配滤波结果
     if cfg.flag_delayMigration == 3

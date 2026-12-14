@@ -1,13 +1,9 @@
-function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_compensate_bin] = f_AFDM_coarseRM_MF_v13( ...
-    X_pulseShaped_remove_preSuffix, Tx_signal_pulsedAFDM_eff, para, algorithm, cfg)
+function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_compensate_bin_all, ...
+    velocity_migra_compensate_bin_all, Migration_non] = f_AFDM_coarseRM_MF_v13(Rx_PS_remove_GPS, ...
+    Tx_PS_eff_symbol, para, algorithm, cfg)
 %%  版本信息
-%%2026/11/04 V12.0
-%%2026/11/29 V12.0
-% Modification:1.修改以支持多目标
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Function
-% Description：先对所有符号进行二维时域匹配滤波，再根据粗多普勒假设进行距离徙动补偿（时延维循环移位），最后非相干积累或分段相干累积
-%
+%%2026/12/11 V13.0
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Modification:
 %   f_AFDM_coarseRM_MF_v8:         - 增加返回变量，返回因补偿徙动的逐列移动量; 修改日期：2026年07月21日 修改人：LuoTao
 %   f_AFDM_coarseRM_MF_v9:         - 支持不徙动时不需要搜索参数;   修改日期：2026年08月29日 修改人：LuoTao
@@ -15,84 +11,88 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
 %   f_AFDM_coarseRM_MF_v11:        - 减少函数计算量：提前根据采样率计算徙动，若不同多普勒之间的徙动完全一致，则只需要搜索一个多普勒;
 %                                    修改日期：2026年10月22日 修改人：LuoTao
 %   f_AFDM_coarseRM_MF_v12:        - 减少函数计算量：优化输入参数;修改日期：2026年11月4日 修改人：LuoTao
-%   f_AFDM_coarseRM_MF_v13:        - 支持多目标;修改日期：2026年11月29日 修改人：LuoTao
+%   f_AFDM_coarseRM_MF_v13:        - 支持多目标; 1.migration_compensate_bin变量输出所有移位量，后续在精估计函数中多目标精估计要用
+%                                              2.ML_value_refine_set_aver参数输出改成3维的，以便多目标估计时
+%                                               去掉强目标后找不同多普勒下弱目标
+%                                              3.调整函数的输出参数，函数输出强目标功率最大值所在的页
+%                                              修改日期：2026年12月11日 修改人：LuoTao
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Function
+% Description：先对所有符号进行二维时域匹配滤波，再根据粗多普勒假设进行距离徙动补偿（时延维循环移位），最后非相干积累或分段相干累积
+%
 % 输入参数：
-%   X_pulseShaped_remove_preSuffix - 接收端有效 AFDM 符号矩阵，列为符号索引
-%   Tx_signal_pulsedAFDM_eff       - 发射端有效 AFDM 符号的 pulse-shaped 匹配滤波参考
+%   Rx_PS_remove_GPS               - 接收端有效 AFDM 符号矩阵，列为符号索引
+%   Tx_PS_eff_symbol               - 发射端有效 AFDM 符号的 pulse-shaped 匹配滤波参考
 %   para                           - AFDM 与雷达参数结构体
-%   Nor_Doppler_refineSearch_set   - 用于粗距离徙动补偿的归一化多普勒搜索集合
-%   factor_delay_refine            - 归一化时延搜索步进
-%   factor_Doppler_refine          - 归一化多普勒搜索步进
-%   Min_delay, Max_delay           - 归一化时延搜索范围
-%   Min_nor_Doppler, Max_nor_Doppler - 归一化多普勒搜索范围
+%   algorithm                      - 控制算法的结构体
 %   cfg_trial                      - 参数配置结构体
 %
 % 输出参数：
-%   ML_value_refine_set_aver        - 粗距离徙动补偿后的平均匹配滤波功率面行对应归一化时延搜索点，列对应归一化多普勒搜索点
-%   est_dop_RM_max                  - 选出的粗 RM 补偿归一化多普勒值，不作为最终多普勒精估计
+%   coarse_RM_compensate_matrix     - 粗距离徙动补偿后的平均匹配滤波功率面行对应归一化时延搜索点，列对应归一化多普勒搜索点
+%   RM_compensated_max_page         - 粗徙动补偿后，峰值最大的功率面的序号，根据Nor_doppler_Search_real变量来决定，
+%                                       因为有些多普勒是不参加搜索的
+%   range_migra_compensate_bin_all  - 距离徙动导致的位移量，
+%   velocity_migra_compensate_bin_all - 速度徙动导致的位移量
 %   Migration_non                   - 不补偿徙动的功率面
-%   migration_compensate_bin        - 徙动导致的位移量，第一行表示距离徙动的位移量，第二行表示速度徙动的位移量
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
     % 输入矩阵已经由 f_AFDM_Rx_preprocess_v1 去掉前后保护区，每列只保留 CP + 有效 AFDM 符号，因此 RM 时间间隔也按该长度计算。
     % samples_per_symbol = para.Nc + para.Ncp + 2 * para.N_preSuffix;
 
     % 预分配结果向量
-    len_delay = length(algorithm.nor_delay_search_set);
-    len_doppler = length(algorithm.nor_doppler_search_set);
-    est_doppler_len = len_doppler;
-    est_dop_RM_max = 0;
+    est_len_delay = length(algorithm.nor_delay_search_set);
+    est_doppler_len = length(algorithm.nor_doppler_search_set);
 
-    % 因补偿徙动导致的后续的逐列位移量（包含距离徙动和速度徙动的位移量）
-    range_migration_bin_tmp = zeros(est_doppler_len, para.Nsym);
-    migration_compensate_bin = zeros(2, para.Nsym, cfg.num_target);
-
-    % 保存每次补偿徙动后的结果
-    % migration_compensate_results = zeros([size(ML_value_refine_set_tensor),]);
-
+    % 加速度搜索范围
+    acc = 10;
+    velocity_migra_compensate_bin_all = zeros(acc, para.Nsym);
+    
     % ============ 第一步：对所有符号分别进行二维匹配滤波 ============
-    ML_value_all = zeros(len_delay, len_doppler, para.Nsym);
+    ML_value_all = zeros(est_len_delay, est_doppler_len, para.Nsym);
     for n_sym = 1:para.Nsym
         ML_value_all(:, :, n_sym) = f_DelayDopEst_ML_timeDomain_v10(algorithm.coarse_delay_search_step, ...
-            algorithm.coarse_doppler_search_step, Tx_signal_pulsedAFDM_eff(:, n_sym), X_pulseShaped_remove_preSuffix(:, n_sym), ...
+            algorithm.coarse_doppler_search_step, Tx_PS_eff_symbol(:, n_sym), Rx_PS_remove_GPS(:, n_sym), ...
             cfg.min_nor_delay, cfg.max_nor_delay, cfg.min_nor_doppler, cfg.max_nor_doppler, para.L, para.N);
     end
     % [~, max_idx_ML] = max(ML_value_all(:));
     % [~, ~, max_page_ML] = ind2sub(size(ML_value_all), max_idx_ML);
     Migration_non = sum(abs(ML_value_all).^2, 3) ./ para.Nsym;
 
-    figure;
-    [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    mesh(X, Y, 10 * log10(abs(ML_value_all(:,:,1)) / max(max(abs(ML_value_all(:,:,1))))));
-    ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    zlabel('Normalized average squared MF');
-    set(gca, 'FontSize', 10);
-    % axis([-inf inf -inf inf -40 2]);
-    title('接收回波匹配滤波结果-粗估计函数');
-
-    figure;
-    [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    mesh(X, Y, 10 * log10(Migration_non / max(max(Migration_non))));
-    ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    zlabel('Normalized average squared MF');
-    set(gca, 'FontSize', 10);
-    % axis([-inf inf -inf inf -40 2]);
-    title('接收回波匹配滤波结果-粗估计函数');
+    % figure;
+    % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
+    % mesh(X, Y, 10 * log10(abs(ML_value_all(:,:,1)) / max(max(abs(ML_value_all(:,:,1))))));
+    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+    % zlabel('Normalized average squared MF');
+    % set(gca, 'FontSize', 10);
+    % % axis([-inf inf -inf inf -40 2]);
+    % title('接收回波匹配滤波结果-粗估计函数');
+    % 
+    % figure;
+    % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
+    % mesh(X, Y, 10 * log10(Migration_non / max(max(Migration_non))));
+    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+    % zlabel('Normalized average squared MF');
+    % set(gca, 'FontSize', 10);
+    % % axis([-inf inf -inf inf -40 2]);
+    % title('接收回波匹配滤波结果-粗估计函数');
 
     % 如果设置不徙动，直接返回匹配滤波结果
     if cfg.flag_delayMigration == 3
-        ML_value_refine_set_aver = Migration_non;
+        coarse_RM_compensate_matrix = zeros(est_len_delay,est_doppler_len,1);
+        coarse_RM_compensate_matrix(:,:,1) = Migration_non;
+        range_migra_compensate_bin_all = zeros(est_doppler_len, para.Nsym);
+        RM_compensated_max_page = 1;
         return;
     end
 
-    % 剔除了那些徙动量一样的多普勒，以减少计算量
+    % 剔除徙动量相同的多普勒，以减少计算量
     Nor_doppler_Search_real = [];
     last_migration_bin = 0;
     Nor_doppler_Search_set = algorithm.nor_doppler_search_set;
     for dop_idx = 1:est_doppler_len
-        
         % 根据当前粗多普勒假设计算每个符号的时延偏移量（整数采样点）
         velocity_search = Nor_doppler_Search_set(dop_idx) .* para.delta_f * para.c / (2*para.fc);
         %%%% 时间向量
@@ -114,23 +114,24 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
         save_flag = sum(last_migration_bin - range_migration_bin);
         if save_flag == 0
             last_migration_bin = range_migration_bin;
-            continue
+            continue;
         else
             last_migration_bin = range_migration_bin;
             Nor_doppler_Search_real = [Nor_doppler_Search_real, Nor_doppler_Search_set(dop_idx)];
         end
-
     end
-    % 为了防止符号数太短，根本不会导致徙动而出现的bug，如果符号很少，完全不导致徙动，
-    % 那就直接搜索所都有的多普勒
+    % 为了防止符号数太短，根本不会导致徙动而出现的bug，就直接搜索所都有的多普勒
     if isempty(Nor_doppler_Search_real)
         fprintf("符号太少，归一化多普勒太小，未出现徙动")
         Nor_doppler_Search_real = Nor_doppler_Search_set;
     end
+
     % 提前定义不同多普勒补偿后的功率面
     est_doppler_len_real = numel(Nor_doppler_Search_real);
-    ML_value_refine_set_tensor = zeros(len_delay, len_doppler, est_doppler_len_real);
-    ML_value_seg_coher_tensor = zeros(len_delay, len_doppler, est_doppler_len_real);
+    ML_value_refine_set_tensor = zeros(est_len_delay, est_doppler_len, est_doppler_len_real);
+    ML_value_seg_coher_tensor = zeros(est_len_delay, est_doppler_len, est_doppler_len_real);
+    % 因补偿徙动导致的后续的逐列位移量（包含距离徙动和速度徙动的位移量）
+    range_migra_compensate_bin_all = zeros(est_doppler_len_real, para.Nsym);
     % 为了补偿慢时间的多普勒
     filter_half_length = para.N_tapFiler * para.L / 2;
     data_start_offset = (para.Ncp + para.N_preSuffix) * para.L;
@@ -139,7 +140,6 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
     symbol_data_start = symbol_data_start + 1;
 
     % ============ 第二步：遍历粗多普勒假设，进行距离徙动补偿和非相干积累 ============
-    % est_doppler_len_real = numel(Nor_doppler_Search_real);
     for dop_idx = 1:est_doppler_len_real
         % dop_idx = 31; % 补偿值为0
         % dop_idx = 20;
@@ -163,7 +163,7 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
         else
             range_migration_bin = ceil(migration_compensate);
         end
-        range_migration_bin_tmp(dop_idx,:) = range_migration_bin;
+        range_migra_compensate_bin_all(dop_idx,:) = range_migration_bin;
         % 对每个符号的二维匹配滤波结果沿时延维进行循环移位（对齐峰值）
         ML_delay_aligned = zeros(size(ML_value_all));
         % ML_slow_time_doppler_aligned = zeros(size(ML_value_all));
@@ -257,27 +257,27 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
     % 选择全局最大值所在的粗补偿页，作为后续 NOMP/梯度精估计输入。
     [~, max_idx] = max(ML_value_refine_set_tensor(:));
     [~, ~, max_page] = ind2sub(size(ML_value_refine_set_tensor), max_idx);
-    ML_value_refine_set_aver = ML_value_refine_set_tensor(:, :, max_page);
-    est_dop_RM_max = Nor_doppler_Search_real(max_page);
+    % ML_value_refine_set_aver = ML_value_refine_set_tensor(:, :, max_page);
+    % RM_compensated_max_page = Nor_doppler_Search_real(max_page);
+    coarse_RM_compensate_matrix = ML_value_refine_set_tensor;
+    RM_compensated_max_page = max_page;
 
     % ===== 第一步：每页取出最大值 =====
     % ML_value_refine_set_tensor 是 [行, 列, 页]
-    pageMax = squeeze(max(max(ML_value_refine_set_tensor, [], 1), [], 2));  % N×1
-
-    % ===== 第二步：对页最大值降序排序 =====
-    [~, sortedPages] = sort(pageMax, 'descend');
-
-    % ===== 第三步：取第 k 大对应的页 =====
-    multi_target_power_profile = zeros(len_delay, len_doppler, cfg.num_target);
-    multi_target_doppler_est = zeros(1, cfg.num_target);
-    for k=1:cfg.num_target
-        max_page = sortedPages(k);
-        multi_target_power_profile(:,:,k) = ML_value_refine_set_tensor(:, :, max_page);
-        multi_target_doppler_est(1,k) = Nor_doppler_Search_real(max_page);
-    end
-
-    % 徙动导致的位移量，第一行表示距离徙动的位移量，第二行表示速度徙动的位移量
-    migration_compensate_bin(1,:,1) = range_migration_bin_tmp(max_page,:);
+    % pageMax = squeeze(max(max(ML_value_refine_set_tensor, [], 1), [], 2));  % N×1
+    % 
+    % % ===== 第二步：对页最大值降序排序 =====
+    % [~, sortedPages] = sort(pageMax, 'descend');
+    % 
+    % % ===== 第三步：取第 k 大对应的页 =====
+    % multi_target_power_profile = zeros(est_len_delay, est_doppler_len, cfg.num_target);
+    % multi_target_doppler_est = zeros(1, cfg.num_target);
+    % % for k=1:cfg.num_target
+    % for k=1:1
+    %     max_page = sortedPages(k);
+    %     multi_target_power_profile(:,:,k) = ML_value_refine_set_tensor(:, :, max_page);
+    %     multi_target_doppler_est(1,k) = Nor_doppler_Search_real(max_page);
+    % end
 
     %{
     %%%%%%%%%%%%%%%%%%%%%%% 分段相干累积 %%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -317,15 +317,15 @@ function [ML_value_refine_set_aver, est_dop_RM_max, Migration_non, migration_com
     %%%%%%%%%%%%%%%%%%%%%%% 分段相干累积 %%%%%%%%%%%%%%%%%%%%%%%%%%
     %}
 
-    figure;
-    [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    mesh(X, Y, 10 * log10(multi_target_power_profile(:,:,2) / max(max(multi_target_power_profile(:,:,2)))));
-    % mesh(X, Y, ML_value_refine_set_aver);
-    ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    zlabel('Normalized average squared MF');
-    set(gca, 'FontSize', 10);
-    title('最大值-补偿徙动后-非相干累积-粗估计函数');
+    % figure;
+    % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
+    % mesh(X, Y, 10 * log10(multi_target_power_profile(:,:,2) / max(max(multi_target_power_profile(:,:,2)))));
+    % % mesh(X, Y, ML_value_refine_set_aver);
+    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+    % zlabel('Normalized average squared MF');
+    % set(gca, 'FontSize', 10);
+    % title('最大值-补偿徙动后-非相干累积-粗估计函数');
 
     % figure;
     % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);

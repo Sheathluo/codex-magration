@@ -1,5 +1,5 @@
 function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5( ...
-    X, P, norDelay_strong, norDopper_strong, para, echo_rows, echo_cols, cfg_trial)
+    X, P, norDelay_strong, norDopper_strong, para, echo_rows, echo_cols, cfg)
 %% 版本信息
 % Copyright (C) 2025 BUAA
 % 原始函数设计：Ni Yuanhan；v2/v3 修改：LuoTao。
@@ -14,9 +14,9 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(
 %   P                 - 目标功率
 %   norDelay_strong   - 每个符号在理论模板网格上的时延，行/列向量均可
 %   norDopper_strong  - 所有符号共用的多普勒，单位为理论模板网格点
-%   para.Nsym        - 积累符号数 K
+%   para.Nsym         - 积累符号数 K
 %   echo_rows/cols    - 从完整理论模板抽取接收搜索区域的索引
-%   cfg_trial         - flag_delayMigration、2-by-K migration_compensate_bin
+%   cfg               - flag_delayMigration、2-by-K migration_compensate_bin
 %                       以及逐符号权重 symbol_power_weight（平均值为1）
 % 输出：
 %   E_mat_total       - 抽取、补偿并跨符号平均后的实值二维响应
@@ -26,8 +26,7 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(
 % 权重是功率权重，直接乘w_k，不取平方根。
 % 时延向和多普勒向移位作用于不同维度，可以交换顺序。
 % 多普勒移位对所有符号相同，因此只计算一次。对具有相同整数补偿
-% 位移的符号，抽取和 circshift 也是相同的线性算子，可先累加时延
-% 相位，再统一逆 FFT、抽取和移位。不同补偿位移之间仍分别计算，
+% 位移的符号，抽取和 circshift 也是相同的线性算子，可先累加时延相位，再统一逆 FFT、抽取和移位。不同补偿位移之间仍分别计算，
 % 不把接收搜索区域上的 circshift 合并到完整模板的频域相位中。
 %
 % 设模板有 S=M_tau*M_nu 个点、G 种补偿位移、C 个接收多普勒列：
@@ -38,9 +37,9 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(
 
     %% 1. 准备逐符号时延和补偿位移分组
     num_symbol = para.Nsym;
-    symbol_weights = cfg_trial.symbol_power_weight(1:num_symbol);
+    symbol_weights = cfg.symbol_power_weight(1:num_symbol);
     symbol_weights = symbol_weights(:);
-    no_migration = cfg_trial.flag_delayMigration == 3;
+    no_migration = cfg.flag_delayMigration == 3;
     delay_values = norDelay_strong(:);
     % 无徙动模式仅使用第一个时延；仍保留各符号的补偿算子。
     if no_migration
@@ -48,7 +47,7 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(
     end
     % v3 只读取前 K 个符号；额外的时延和补偿列不参与当前帧计算。
     delay_values = delay_values(1:num_symbol);
-    compensation_shift = -cfg_trial.migration_compensate_bin(1:2, 1:num_symbol).';
+    compensation_shift = -cfg.migration_compensate_bin(1:2, 1:num_symbol).';
     [unique_shift, ~, group_index] = unique(compensation_shift, 'rows', 'stable');
     num_group = size(unique_shift, 1);
     group_members = accumarray(group_index, (1:num_symbol).', [num_group, 1], @(indices) {indices});

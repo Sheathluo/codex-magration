@@ -123,14 +123,17 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         P_sig_strong_estiRefine_set(1) = P_sig_strong_estiRough;
         del_iter = zeros(Num_iter_single,1);
         num = 1;
-        while true
+        while true  % 迭代估计
             num = num + 1;
 
             if num > 25
                stop = 1;
             end
 
-            [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v2(tau0_cal(num-1), v0_cal(num-1), AmbigFunc_pulsedAFDM_noDelayDop, D_func, nor_tau_list, nor_v_list,index_delay_set_fracEst,index_Doppler_set_fracEst,Ts,delta_f, Delta_tau, Delta_v,N,L,L_delay,L_Doppler,L_delay_noDelayDop,L_Doppler_noDelayDop,max_norDelay,max_norDoppler,P_sig_strong_estiRefine_set(num-1));
+            [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v2(tau0_cal(num-1), v0_cal(num-1), ...
+                AmbigFunc_pulsedAFDM_noDelayDop, D_func, nor_tau_list, nor_v_list,index_delay_set_fracEst, ...
+                index_Doppler_set_fracEst,Ts,delta_f, Delta_tau, Delta_v,N,L,L_delay,L_Doppler,L_delay_noDelayDop, ...
+                L_Doppler_noDelayDop,max_norDelay,max_norDoppler,P_sig_strong_estiRefine_set(num-1));
 
             inv_He_matrix = He_matrix^(-1);
             del_delayDoppler = inv_He_matrix * Ja_matrix;

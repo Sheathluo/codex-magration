@@ -297,7 +297,6 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_single_trarg
             % title('移位后理论模糊函数');
 
             P_new = sum(D_func .* echo_local, "all") ./ norm(echo_local, 'fro')^2;
-            % P_new = 1;
             cost = norm(D_func - P_new * echo_local, 'fro')^2;
 
             del_iter = norm([tau_new, doppler_new, P_new] - [tau_prev, doppler_prev, P_prev]);
