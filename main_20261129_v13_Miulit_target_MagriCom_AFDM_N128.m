@@ -106,7 +106,7 @@ cfg.doppler_min_gap = 2;           % 多目标时，不同目标归一化多普�
 
 cfg.flag_delayMigration = 1;                    % 1: 符号级距离徙动；2: 采样点级距离徙动；3：不徙动
 fprintf('\n================ 徙动模式 ===================\n');
-fprintf('距离徙动模式 flag_delayMigration       = %s', delayMigrationStr(cfg.flag_delayMigration));
+fprintf('距离徙动模式 flag_delayMigration       = %s', f_delayMigrationStr(cfg.flag_delayMigration));
 fprintf('\n============================================\n');
 
 % 波形理论性能：慢时间采用含 CP 和前后保护区的实际符号间隔 T_symbol。

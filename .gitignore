@@ -12,3 +12,6 @@ Thumbs.db
 *.zip
 *.bin*
 *.md
+*.csv
+*.png
+*.mat

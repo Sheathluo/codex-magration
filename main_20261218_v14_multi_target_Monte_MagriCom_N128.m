@@ -181,7 +181,6 @@ algorithm_RFT.doppler_search_grid = algorithm_AFNE.nor_doppler_search_set;
 algorithm_RFT.local_delay_half_width = algorithm_AFNE.coarse_delay_search_step;      % 局部时延半宽，tau*fs_up。
 algorithm_RFT.local_doppler_half_width = algorithm_AFNE.coarse_doppler_search_step;  % 局部多普勒半宽，fd/delta_f。
 algorithm_RFT.local_delay_step = 0.001;                 % 局部时延最大步长，tau*fs_up。
-% rft_local_doppler_step = cfg.delta_fd_nor/2;  % 沿用此前的局部多普勒步长，fd/delta_f。
 algorithm_RFT.local_doppler_step = 0.001;
 
 %% ===================== 3. 预计算 =====================
@@ -250,6 +249,9 @@ for snr_idx = 1:snr_len
     % parfor trial_idx = 1:nTrial
     for trial_idx = 1:nTrial
         cfg_trail = cfg;
+        algorithm_AFNE_trail = algorithm_AFNE;
+        algorithm_RFT_trail = algorithm_RFT;
+
         % ===================== 4.1 生成感知参数 =====================
         chan_coef_no_sort = f_generate_random_num_with_gap([0.1,1], cfg_trail.num_target, cfg_trail.decimals, 0.1);
         delay_vec_no_sort = f_generate_random_num_with_gap(cfg_trail.random_delay_range, cfg_trail.num_target, ...
@@ -288,7 +290,7 @@ for snr_idx = 1:snr_len
 
         % 根据噪声设置门限
         P_noise_MF = power_noise ./ para.N;
-        Th_noTarget = 1 / para.Nsym * gaminv(1 - algorithm_AFNE.Pfa_target, para.Nsym, P_noise_MF);
+        Th_noTarget = 1 / para.Nsym * gaminv(1 - algorithm_AFNE_trail.Pfa_target, para.Nsym, P_noise_MF);
 
         % ===================== 4.4. 感知参数接收 =====================
         Rx_PS_remove_GPS = f_AFDM_Rx_preprocess_v1(Rx_echo_signal, cfg_trail, para);
@@ -296,7 +298,7 @@ for snr_idx = 1:snr_len
         % ===================== 4.5. AFNE徙动补偿与参数估计算法 =====================
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% （1）粗搜索 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         [ML_value_refine_set_aver_matrix, RM_compensated_max_page, all_RM_compensate_bin, ~, Migration_non] = ...
-            f_AFDM_coarseRM_MF_v13(Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, para, algorithm_AFNE, cfg_trail);
+            f_AFDM_coarseRM_MF_v13(Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, para, algorithm_AFNE_trail, cfg_trail);
 
         cfg_trail.all_RM_compensate_bin = all_RM_compensate_bin;
         cfg_trail.RM_compensated_max_page = RM_compensated_max_page;
@@ -304,10 +306,11 @@ for snr_idx = 1:snr_len
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% （2）精搜索 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         % 目前仅单目标，后续再修改为多目标
         AFNE_parameters_esti = f_paraEstibyGradDesc_newtonOMP_multiTarget_v13( ...
-            ML_value_refine_set_aver_matrix, AmbigFunc_flip, algorithm_AFNE.nor_delay_search_set, algorithm_AFNE.nor_doppler_search_set, ...
-            algorithm_AFNE.coarse_delay_search_step_grid, algorithm_AFNE.coarse_doppler_search_step_grid, ...
-            cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, algorithm_AFNE.N_delay_peak, algorithm_AFNE.N_doppler_peak, ...
-            algorithm_AFNE.Num_iter_single, algorithm_AFNE.Num_iter_cyclic, ...
+            ML_value_refine_set_aver_matrix, AmbigFunc_flip, algorithm_AFNE_trail.nor_delay_search_set, ...
+            algorithm_AFNE_trail.nor_doppler_search_set, algorithm_AFNE_trail.coarse_delay_search_step_grid, ...
+            algorithm_AFNE_trail.coarse_doppler_search_step_grid, cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, ...
+            algorithm_AFNE_trail.N_delay_peak, algorithm_AFNE_trail.N_doppler_peak, ...
+            algorithm_AFNE_trail.Num_iter_single, algorithm_AFNE_trail.Num_iter_cyclic, ...
             Th_noTarget, cfg.Max_num_target_est, Migration_non, para, cfg_trail);
 
         % 估计值  
@@ -328,7 +331,7 @@ for snr_idx = 1:snr_len
         RFT_noc_paramenter_esti = zeros(0, 3);  % 时延、多普勒、非相干峰值功率。
         % 为了降低计算复杂度，RFT被分为粗搜索和精搜索
         [~, RFT_coarse_peaks, ~, RFT_map_no, rft_missing_coarse] = f_AFDM_RFT_v10(Rx_PS_remove_GPS, ...
-            Tx_signal_PS_AFDM_eff, algorithm_RFT.delay_search_grid, algorithm_RFT.doppler_search_grid, ...
+            Tx_signal_PS_AFDM_eff, algorithm_RFT_trail.delay_search_grid, algorithm_RFT_trail.doppler_search_grid, ...
             para, cfg_trail.Max_num_target_est);
 
         % 为了仿RMSE性能，不能有目标缺的，有缺的就直接用随机代替。粗估计有漏检的 or 返回数组是空的 or 所有返回值都是空
