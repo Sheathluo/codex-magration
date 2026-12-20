@@ -47,9 +47,9 @@ para.sinc_filter_len = 300;     % 插值滤波器阶数
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 para.Nsym = 500;                % 符号数/帧数
 add_noise_flag = true;         % 是否加噪 true false
-% para.SNR = -40:5:10;
-para.SNR = 0;
-para.Ntrial = 1;
+para.SNR = -40:5:10;
+% para.SNR = 0;
+para.Ntrial = 32;
 % 随机种子
 % rng('shuffle');
 % rng(3);
@@ -172,7 +172,6 @@ algorithm_AFNE.N_doppler_peak = 4;           %
 algorithm_AFNE.Num_iter_single = 8;          % 单目标最大迭代次数
 algorithm_AFNE.Num_iter_cyclic = algorithm_AFNE.Num_iter_single;          % 多目标最大迭代次数
 algorithm_AFNE.Pfa_target = 1e-3;
-
 
 %% ===================== 3. 预计算 =====================
 % 生成发射端脉冲成形滤波器系数
@@ -411,8 +410,8 @@ for snr_idx = 1:snr_len
         RFT_err_doppler_matrix(snr_idx, trial_idx, :) = cfg_trail.doppler_vec' - RFT_estimation_doppler;
         RFT_err_channel_coef_matrix(snr_idx, trial_idx, :) = cfg_trail.chan_coef' - RFT_estimation_channel_coef;
         
-        % if mod(trial_idx, 6) == 0
-        if mod(trial_idx, 1) == 0
+        if mod(trial_idx, 8) == 0
+        % if mod(trial_idx, 1) == 0
             % AFNE时延估计误差
             fprintf('\nSNR = %d dB的第 %d 轮迭代:\n',snr, trial_idx);
 
@@ -475,13 +474,13 @@ for snr_idx = 1:snr_len
     fprintf('\n运行一次时间%5f秒', elapsedTime);
     
     % 计划运行的蒙特卡洛仿真次数
-    nTrial_ = 1500;
+    nTrial_ = 1000;
     Estimated_time = elapsedTime * (nTrial_ / nTrial) * snr_len / 3600;
     fprintf('仿真%d次预计耗时: %.2f 小时\n', nTrial_, Estimated_time);
     % 如果是多目标，先对各个目标的误差求个均值
     AFNE_err_delay_matrix = abs(AFNE_err_delay_matrix);
     AFNE_err_doppler_matrix = abs(AFNE_err_doppler_matrix);
-    AFNE_err_channel_coef_matrix = abs(AFNE_err_delay_AFNE_err_doppler_matrixmatrix);
+    AFNE_err_channel_coef_matrix = abs(AFNE_err_channel_coef_matrix);
     AFNE_err_delay_matrix_multi_target_mean = mean(AFNE_err_delay_matrix, 3);
     AFNE_err_doppler_matrix_multi_target_mean = mean(AFNE_err_doppler_matrix, 3);
     AFNE_err_channel_coef_matrix_multi_target_mean = mean(AFNE_err_channel_coef_matrix, 3);

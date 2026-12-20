@@ -196,7 +196,6 @@ function [Refine_Newton_esti_parameters] = f_paraEstibyGradDesc_newtonOMP_multiT
         % fprintf('粗估计幅度= %.4f \n', P_prev);
 
         for iter = 1:max_newton_iter
-
             [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v9( ...
                 tau_prev, doppler_prev, AFDM_AF_F, index_delay_set_fracEst, index_Doppler_set_fracEst, ...
                 Delta_tau, Delta_v, L_delay, L_Doppler, L_delay_noDelayDop, L_Doppler_noDelayDop, ...
@@ -254,7 +253,6 @@ function [Refine_Newton_esti_parameters] = f_paraEstibyGradDesc_newtonOMP_multiT
             %     'FitBoxToText', 'on', 'EdgeColor','none', 'FontSize', 10,'Interpreter','latex');
             % title('多普勒切片对比');
             %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 
             % 固定本轮时延和多普勒，用最小二乘拟合观测功率面的缩放系数。
             P_fit = sum(D_func .* theoretical_echo_local, "all") ./ norm(theoretical_echo_local, 'fro')^2;

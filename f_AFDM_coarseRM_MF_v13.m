@@ -207,7 +207,6 @@ function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_comp
         ML_value_seg_coher_tensor(:,:,dop_idx) = ML_value_refine_seg;
 
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
         % figure;
         % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
         % mesh(X, Y, 10 * log10(ML_value_refine_seg / max(max(ML_value_refine_seg))));
@@ -239,19 +238,6 @@ function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_comp
         % title('实际匹配滤波结果-分段相干累积');
 
     end
-
-    %%%%%%%%%%%%%%%%%%%%%% 计算多普勒失配导致的功率损失 %%%%%%%%%%%%%%%%%%%%%%%%%%%
-    % M = para.Nsym;
-    % P = samples_per_symbol * para.L;
-    % D = para.Nc * para.L;
-    %
-    % delta_nu = 0.1;
-    % residual_phase = exp(1i * 2*pi * delta_nu / D .* (0:M-1) * P);
-    % coherent_power_gain = abs(sum(residual_phase) / M).^2;
-    % loss_dB = 10*log10(coherent_power_gain);
-    %
-    % fprintf('相干功率损失 = %.2f dB\n', loss_dB);
-    %%%%%%%%%%%%%%%%%%%%%% 计算多普勒失配导致的功率损失 %%%%%%%%%%%%%%%%%%%%%%%%%%%
 
     % ============ 第三步：按峰值锐度选择粗多普勒页面 ============
     % 选择全局最大值所在的粗补偿页，作为后续 NOMP/梯度精估计输入。
