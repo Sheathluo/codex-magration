@@ -492,39 +492,43 @@ for snr_idx = 1:snr_len
     fprintf('\nSNR=%d dB仿真完成，耗时: %.4f 秒', snr, elapsedTime);
     fprintf('\n AFNE delay RMSE = %.5f', AFNE_delay_esti_RMSE(snr_idx));
     fprintf('\n AFNE doppler RMSE = %.5f', AFNE_doppler_esti_RMSE(snr_idx));
+    fprintf('\n AFNE amplitude RMSE = %.5f', AFNE_channel_coef_esti_RMSE(snr_idx));
 
     fprintf('\n RFT delay RMSE = %.5f', RFT_delay_esti_RMSE(snr_idx));
     fprintf('\n RFT doppler RMSE = %.5f', RFT_doppler_esti_RMSE(snr_idx));
+    fprintf('\n RFT amplitude RMSE = %.5f', RFT_channel_coef_esti_RMSE(snr_idx));
 
 end
-
 
 figure;
 semilogy(para.SNR, AFNE_delay_esti_RMSE, '-o', 'LineWidth', 1.5);
 hold on;
 semilogy(para.SNR, RFT_delay_esti_RMSE, 'r+-', 'LineWidth', 1.5);
-% hold on;
-% semilogy(para.SNR, RFT_delay_esti_RMSE_old, 'g+-', 'LineWidth', 1.5);
 grid on;
-% legend('AFNE','RFT','RFT-old');
 legend('AFNE','RFT');
 xlabel('SNR (dB)');
 ylabel('Normalized Delay RMSE');
-title('AFNE Delay RMSE vs SNR');
+title('Delay RMSE vs SNR');
 
 figure;
 semilogy(para.SNR, AFNE_doppler_esti_RMSE, '-o', 'LineWidth', 1.5);
 hold on;
 semilogy(para.SNR, RFT_doppler_esti_RMSE, 'r+-', 'LineWidth', 1.5);
-% hold on;
-% semilogy(para.SNR, RFT_doppler_esti_RMSE_old, 'g+-', 'LineWidth', 1.5);
 grid on;
-% legend('AFNE','RFT','RFT-old');
 legend('AFNE','RFT');
 xlabel('SNR (dB)');
 ylabel('Normalized Doppler RMSE');
-title('AFNE Doppler RMSE vs SNR');
+title('Doppler RMSE vs SNR');
 
+figure;
+semilogy(para.SNR, AFNE_channel_coef_esti_RMSE, '-o', 'LineWidth', 1.5);
+hold on;
+semilogy(para.SNR, RFT_channel_coef_esti_RMSE, 'r+-', 'LineWidth', 1.5);
+grid on;
+legend('AFNE','RFT');
+xlabel('SNR (dB)');
+ylabel('Amplitude RMSE');
+title('Amplitude RMSE vs SNR');
 
 % ===== 自动按日期保存仿真结果 =====
 resultRoot = './result';
@@ -541,35 +545,41 @@ matFileName = sprintf('RMSE_result_%s.mat', timestamp);
 matFilePath = fullfile(saveFolder, matFileName);
 
 save(matFilePath, ...
-    'para', 'cfg', 'algorithm_AFNE', 'delay_real_matrix', 'doppler_real_matrix', 'channel_coef_real_matrix', ...
+    'para', 'cfg', 'algorithm_AFNE', 'algorithm_RFT', 'delay_real_matrix', 'doppler_real_matrix', 'channel_coef_real_matrix', ...
     'AFNE_delay_esti_matrix', 'AFNE_doppler_esti_matrix','AFNE_channel_coef_esti_matrix', ...
     'AFNE_delay_esti_RMSE', 'AFNE_doppler_esti_RMSE','AFNE_channel_coef_esti_RMSE', ...
     'RFT_delay_esti_matrix', 'RFT_doppler_esti_matrix', 'RFT_channel_coef_esti_matrix', ...
     'RFT_delay_esti_RMSE', 'RFT_doppler_esti_RMSE','RFT_channel_coef_esti_RMSE');
 
-% matFilePath = '/Users/luotao/Documents/Codex/codex-magration/result/2026-11-19/RMSE_result_20261119_161455.mat';
-% matFilePath = 'E:\Codex\codex-magration\result\2026-11-20\RMSE_result_20261120_105126.mat';
+% matFilePath = '/Users/luotao/Documents/Codex/codex-magration/result/2026-12-20/RMSE_result_20261220_164236.mat';
+% % matFilePath = 'E:\Codex\codex-magration\result\2026-12-20\RMSE_result_20261220_164236.mat';
 % load(matFilePath);   % 变量会直接恢复到当前工作区
 % figure;
 % semilogy(para.SNR, AFNE_delay_esti_RMSE, '-o', 'LineWidth', 1.5);
 % hold on;
 % semilogy(para.SNR, RFT_delay_esti_RMSE, 'r+-', 'LineWidth', 1.5);
-% hold on;
-% semilogy(para.SNR, RFT_delay_esti_RMSE_old, 'g+-', 'LineWidth', 1.5);
 % grid on;
-% legend('AFNE','RFT','RFT-old');
+% legend('AFNE','RFT');
 % xlabel('SNR (dB)');
 % ylabel('Normalized Delay RMSE');
-% title('AFNE Delay RMSE vs SNR');
+% title('Delay RMSE vs SNR');
 % 
 % figure;
 % semilogy(para.SNR, AFNE_doppler_esti_RMSE, '-o', 'LineWidth', 1.5);
 % hold on;
 % semilogy(para.SNR, RFT_doppler_esti_RMSE, 'r+-', 'LineWidth', 1.5);
-% hold on;
-% semilogy(para.SNR, RFT_doppler_esti_RMSE_old, 'g+-', 'LineWidth', 1.5);
 % grid on;
-% legend('AFNE','RFT','RFT-old');
+% legend('AFNE','RFT');
 % xlabel('SNR (dB)');
 % ylabel('Normalized Doppler RMSE');
-% title('AFNE Doppler RMSE vs SNR');
+% title('Doppler RMSE vs SNR');
+% 
+% figure;
+% semilogy(para.SNR, AFNE_channel_coef_esti_RMSE, '-o', 'LineWidth', 1.5);
+% hold on;
+% semilogy(para.SNR, RFT_channel_coef_esti_RMSE, 'r+-', 'LineWidth', 1.5);
+% grid on;
+% legend('AFNE','RFT');
+% xlabel('SNR (dB)');
+% ylabel('Amplitude RMSE');
+% title('Amplitude RMSE vs SNR');
