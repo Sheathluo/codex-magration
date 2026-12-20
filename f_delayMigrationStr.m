@@ -1,4 +1,4 @@
-function str = delayMigrationStr(x)
+function str = f_delayMigrationStr(x)
     switch x
         case 1
             str = '符号级徙动';

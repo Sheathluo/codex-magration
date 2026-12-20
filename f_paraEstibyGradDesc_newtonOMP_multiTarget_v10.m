@@ -50,18 +50,17 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
     L = para.L;                         % 过采样倍数
     delta_f = para.delta_f;             % 子载波间隔
     num_symbol = para.Nsym;             % 符号数量
-    % 此时估计的目标功率最高所在的页，对于估计的第一个目标而言由外部粗估计函数返回，后续不同目标需要更新
-    this_target_RM_comp_max_page = cfg.RM_compensated_max_page;
-    % 功率最高所在的页所对应补偿了多少徙动，对于估计的第一个目标而言由外部粗估计函数返回，后续不同目标需要更新
-    this_target_migration_compensate_bin = cfg.migration_compensate_bin;
     % 所有真实搜索的多普勒补偿的位移量
-    all_range_migration_compensate_bin = cfg.all_range_migration_compensate_bin;
+    all_RM_compensate_bin = cfg.all_RM_compensate_bin;
+    % 此时估计的目标功率最高所在的页，对于估计的第一个目标而言由外部粗估计函数返回，后续不同目标需要更新
+    this_targ_RM_comp_max_page = cfg.RM_compensated_max_page;
+    % 功率最高所在的页所对应补偿了多少徙动，对于估计的第一个目标而言由外部粗估计函数返回，后续不同目标需要更新,第一行表示的距离徙动，第二行预留速度徙动
+    this_targ_RM_VM_comp_bin = [all_RM_compensate_bin(this_targ_RM_comp_max_page, :); zeros(1,num_symbol)];
 
     % 取最强的目标的功率面
     ML_value_refine_set_aver = ML_value_refine_set_aver_matrix(:,:,cfg.RM_compensated_max_page);
     % ML_value_refine_set_aver = ML_value_refine_set_aver_matrix;
     % 默认返回空集；只有检测到目标后才裁剪为 3 x Num_detected_target。
-    set_nor_parameters_esti = [];
     [Len_x, Len_y] = size(ML_value_refine_set_aver);
 
     % 离线理论模糊函数的采样倍率。
@@ -102,13 +101,15 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
     % 并将该异常更新缩放到半个网格以内，避免跳出当前主峰吸引域。
     newton_step_guard_threshold = [delay_grid_step; Doppler_grid_step];
     max_guarded_newton_step = 0.5 * newton_step_guard_threshold;
-    count = 0;
+    
+    % 先对模糊函数做FFT
+    AFDM_AF_F = fft(AmbigFunc_pulsedAFDM, [], 1);
     %% 2. OMP 检测、Newton 精估计和循环 SIC
     while Num_detected_target < Max_num_target
         
         %% 此次循环中所估计目标的参数
         % 正在估计第几个目标
-        count = count + 1;
+        Num_detected_target = Num_detected_target + 1;
         %% 2.1 在当前残差面中检测最大峰值
         [value_max_refine, max_idx] = max(ML_value_residual(:));
         [I_row_max_refine, I_col_max_refine] = ind2sub(size(ML_value_residual), max_idx);
@@ -164,18 +165,23 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         P_prev = value_max_refine;
         max_newton_iter = max(1, Num_iter_single - 1);
         
-        fprintf('\n第%d次粗估计结果:\n', count);
+        fprintf('\n第%d次粗估计结果:\n', Num_detected_target);
         fprintf('粗估计时延= %.4f \n', tau_prev);
         fprintf('粗估计多普勒= %.4f \n', doppler_prev);
         fprintf('粗估计幅度= %.4f \n', P_prev);
 
         for iter = 1:max_newton_iter
             % 梯度函数返回局部模型相对 delay/Doppler 的一阶和二阶信息。
-            [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v8( ...
-                tau_prev, doppler_prev, AmbigFunc_pulsedAFDM, D_func, nor_tau_list, ...
-                nor_v_list, index_delay_set_fracEst, index_Doppler_set_fracEst, Ts, delta_f, ...
-                Delta_tau, Delta_v, N, L, L_delay, L_Doppler, L_delay_noDelayDop, ...
-                L_Doppler_noDelayDop, max_norDelay, max_norDoppler, P_prev, para, D_func, cfg);
+            % [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v8( ...
+            %     tau_prev, doppler_prev, AmbigFunc_pulsedAFDM, D_func, nor_tau_list, ...
+            %     nor_v_list, index_delay_set_fracEst, index_Doppler_set_fracEst, Ts, delta_f, ...
+            %     Delta_tau, Delta_v, N, L, L_delay, L_Doppler, L_delay_noDelayDop, ...
+            %     L_Doppler_noDelayDop, max_norDelay, max_norDoppler, P_prev, para, D_func, cfg);
+
+            [Ja_matrix, He_matrix] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v9( ...
+                tau_prev, doppler_prev, AFDM_AF_F, index_delay_set_fracEst, index_Doppler_set_fracEst, ...
+                Delta_tau, Delta_v, L_delay, L_Doppler, L_delay_noDelayDop, L_Doppler_noDelayDop, ...
+                P_prev, D_func, this_targ_RM_VM_comp_bin, para, cfg);
 
             % 使用线性方程求解代替显式矩阵求逆，提高数值稳定性。
             %%%%%%%%%%%%%%%%%%%% 优化方法一：全步长牛顿法 %%%%%%%%%%%%%%%%%%%%%%
@@ -201,9 +207,10 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
             nor_delay_esti_upSam = tau_new_migration * L_delay_aver * (L_delay_noDelayDop / L_delay_aver);
             nor_Doppler_esti_upSam = doppler_new * L_Doppler_aver * (L_Doppler_noDelayDop / L_Doppler_aver);
 
-            theoretical_echo_unit = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(AmbigFunc_pulsedAFDM, ...
-                1, nor_delay_esti_upSam, nor_Doppler_esti_upSam, para, echo_rows, echo_cols, cfg);
-
+            % theoretical_echo_unit = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v5(AmbigFunc_pulsedAFDM, ...
+            %     1, nor_delay_esti_upSam, nor_Doppler_esti_upSam, para, echo_rows, echo_cols, cfg);
+            theoretical_echo_unit = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v6(AmbigFunc_pulsedAFDM, ...
+                1, nor_delay_esti_upSam, nor_Doppler_esti_upSam, echo_rows, echo_cols, this_targ_RM_VM_comp_bin, para, cfg);
             theoretical_echo_local = theoretical_echo_unit(index_delay_set_fracEst, index_Doppler_set_fracEst);
 
             %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -315,7 +322,7 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
             % title('残差均值');
             %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-            % 再求幅度的时候使用符号的均值来做一下归一化
+            % 在求幅度的时候使用符号的均值来做一下归一化
             P_new = sum(D_func .* theoretical_echo_local, "all") ./ norm(theoretical_echo_local, 'fro')^2 / cfg.weight_symbol_mean;
             cost = norm(D_func - P_new * theoretical_echo_local, 'fro')^2;
 
@@ -327,25 +334,25 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
             % if mod(iter, 4) == 1
             if mod(iter, 1) == 0
             % if iter == 5
-                fprintf('\n第%d个目标:', count);
+                fprintf('\n第%d个目标:', Num_detected_target);
                 fprintf('\n第%d轮迭代:\n', iter);
-                fprintf('真实归一化时延= %.5f \n', cfg.delay_vec(count));
+                fprintf('真实归一化时延= %.5f \n', cfg.delay_vec(Num_detected_target));
                 fprintf('估计归一化时延= %.5f \n', tau_prev);
-                fprintf('归一化时延估计误差 = %.5f \n', cfg.delay_vec(count) - tau_prev);
+                fprintf('归一化时延估计误差 = %.5f \n', cfg.delay_vec(Num_detected_target) - tau_prev);
 
-                fprintf('真实归一化多普勒= %.5f \n', cfg.doppler_vec(count));
+                fprintf('真实归一化多普勒= %.5f \n', cfg.doppler_vec(Num_detected_target));
                 fprintf('估计归一化多普勒= %.5f \n', doppler_prev);
-                fprintf('归一化多普勒估计误差 = %.5f \n', cfg.doppler_vec(count) - doppler_prev);
+                fprintf('归一化多普勒估计误差 = %.5f \n', cfg.doppler_vec(Num_detected_target) - doppler_prev);
 
                 fprintf('估计幅度= %.5f \n', sqrt(P_prev));
-                fprintf('真实幅度= %.5f \n', cfg.chan_coef(count));
-                fprintf('幅度估计误差= %.5f \n', cfg.chan_coef(count)-sqrt(P_prev));
+                fprintf('真实幅度= %.5f \n', cfg.chan_coef(Num_detected_target));
+                fprintf('幅度估计误差= %.5f \n', cfg.chan_coef(Num_detected_target)-sqrt(P_prev));
 
                 fprintf('\n三个估计误差的范数 = %.13f \n', del_iter);
                 fprintf('损失值 = %.6f \n', cost);
             end
 
-            if del_iter < 1e-13
+            if del_iter < 1e-10
                 break;
             end
         end
@@ -354,7 +361,7 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         % 按照随机产生的内容保留规定位数的小数
         target_para_esti = round(target_para_esti, cfg.decimals);
         % 保存新目标参数及其窗口索引，供后续循环 精估计 重复使用。
-        Num_detected_target = Num_detected_target + 1;
+        
         set_nor_parameters_esti(:, Num_detected_target) = target_para_esti;
         set_index_delay_set_fracEst(Num_detected_target, :) = index_delay_set_fracEst;
         set_index_Doppler_set_fracEst(Num_detected_target, :) = index_Doppler_set_fracEst;
@@ -362,7 +369,7 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         %% 2.4 用粗估计的所有多普勒补偿的功率面减去已估计出的强目标相应，然后再在所有功率面中找最大值的以获取弱目标
         %%%%%%%%%%%%%%%%%%%%% 测试徙动条件下消除强目标的可行性 %%%%%%%%%%%%%%%%%%%%%
         % 估计出强目标参数后，用匹配滤波结果减去强目标的响应，以找出弱目标。这里去掉强目标的时候要成估计出来的幅度值
-        minus_strong_target_MF_profile = ML_value_refine_set_aver - P_prev *theoretical_echo_unit;
+        minus_strong_target_MF_profile = ML_value_refine_set_aver - P_prev * theoretical_echo_unit;
         minus_strong_target_MF_profile(minus_strong_target_MF_profile < 0) = 0.001;
         figure;
         [X, Y] = meshgrid(Nor_Doppler_refineSearch_set, Nor_delay_refineSearch_set);
@@ -371,20 +378,20 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
         zlabel('Normalized average squared MF');
         set(gca, 'FontSize', 10);
-        title('AFNE-补偿徙动后-非相干累积-粗估计函数');
+        title('接收回波减去强目标响应-剩弱目标的响应');
         %%%%%%%%%%%%%%%%%%%%% 测试徙动条件下消除强目标的可行性 %%%%%%%%%%%%%%%%%%%%%
         tau_new_migration = tau_prev + (0:num_symbol-1).' .* gamma * doppler_prev;
         nor_delay_esti_upSam = tau_new_migration * L_delay_aver * (L_delay_noDelayDop / L_delay_aver);
         nor_Doppler_esti_upSam = doppler_new * L_Doppler_aver * (L_Doppler_noDelayDop / L_Doppler_aver);
         % 先建一个徙动移位矩阵，预留速度徙动的位置
-        compensation_shift = zeros(num_symbol,2);
+        compensation_shift = zeros(2, num_symbol);
         % 真实搜索的多普勒数量
-        real_search_doppler = size(all_range_migration_compensate_bin,1);
+        real_search_doppler = size(all_RM_compensate_bin,1);
         % 每个搜索的多普勒导致的移位都要记录下来
         theoretical_recon_echo_matrix = zeros([size(theoretical_echo_unit),real_search_doppler]);
         % 逐个生成在该多普勒下强目标移位后的具体响应
         for real_dopp_idx = 1:real_search_doppler
-            compensation_shift(:,1) = -all_range_migration_compensate_bin(real_dopp_idx,:)';
+            compensation_shift(1,:) = all_RM_compensate_bin(real_dopp_idx,:);
             theoretical_recon_echo_matrix(:,:,real_dopp_idx) = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v6( ...
                 AmbigFunc_pulsedAFDM, 1, nor_delay_esti_upSam, nor_Doppler_esti_upSam, ...
                 echo_rows, echo_cols, compensation_shift, para, cfg);
@@ -396,21 +403,27 @@ function [set_nor_parameters_esti] = f_paraEstibyGradDesc_newtonOMP_multiTarget_
         [~, max_idx_week_target] = max(MF_profile_matrix_residual(:));
         [~, ~, max_page_week_target] = ind2sub(size(MF_profile_matrix_residual), max_idx_week_target);
         MF_profile_week_target = MF_profile_matrix_residual(:, :, max_page_week_target);
-        MF_profile_week_target(MF_profile_week_target < 0) = 0.001;
+        % MF_profile_week_target(MF_profile_week_target < 0) = 0.001;
 
         figure;
         [X, Y] = meshgrid(Nor_Doppler_refineSearch_set, Nor_delay_refineSearch_set);
         MF_profile_week_target(MF_profile_week_target < 0) = 0.001;
-        mesh(X, Y, 10 * log10(MF_profile_week_target / max(max(MF_profile_week_target))));
+        % MF_profile_week_target = abs(MF_profile_week_target);
+        % mesh(X, Y, 10 * log10(MF_profile_week_target / max(max(MF_profile_week_target))));
+        mesh(X, Y, 10 * log10(MF_profile_week_target));
+        % mesh(X, Y, MF_profile_week_target);
         ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
         xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
         zlabel('Normalized average squared MF');
         set(gca, 'FontSize', 10);
         title('去掉强目标后残差');
+        % 去掉强目标后剩下的功率峰值最高的弱目标响应
         ML_value_residual = MF_profile_week_target;
+        % this_targ_RM_comp_max_page = max_idx_week_target;
+        % 峰值最高的弱目标响应对应的粗估计多普勒位移量
+        this_targ_RM_VM_comp_bin = [all_RM_compensate_bin(max_page_week_target, :); zeros(1,num_symbol)];
 
         
-
         %{
         %% 2.4 循环精细估计：扣除其他目标后重新估计当前目标
         for num_cyclic = 1:Num_iter_cyclic

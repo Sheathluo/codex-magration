@@ -1,8 +1,8 @@
 function [J, H, response_migration] = f_grad2DAmbigFunc_dealyDoppler_noParfor_newton_v9( ...
-    tau0, v0, AFDM_AF_F, Rx_echo_MF, nor_tau_list, nor_v_list, index_delay_set_fracEst, ...
-    index_Doppler_set_fracEst, Ts, delta_f, Delta_tau, Delta_v, N, L, ...
-    L_delay, L_Doppler, L_delay_noDelayDop, L_Doppler_noDelayDop, ...
-    max_norDelay, max_norDoppler, P_sig_strong_nor, para, D_func, cfg)
+    tau0, v0, AFDM_AF_Freq, index_delay_set_fracEst, index_Doppler_set_fracEst, ...
+    Delta_tau, Delta_v, L_delay, L_Doppler, L_delay_noDelayDop, L_Doppler_noDelayDop, ...
+    P_sig_strong_nor, D_func, RM_VM_comp_bin, para, cfg)
+
 %% 版本信息
 % 2026/07/22 V7.0
 % 2026/11/10 V8.0：基于v7，对响应及全部一、二阶导数同步加入符号功率权重。
@@ -31,21 +31,16 @@ function [J, H, response_migration] = f_grad2DAmbigFunc_dealyDoppler_noParfor_ne
 %
 % 输入参数：
 %   tau0, v0                         - 当前归一化时延和归一化 Doppler
-%   AFDM_AF_F                        - 频域单位功率二维理论模糊函数
-%   Rx_echo_MF                       - 兼容旧接口，本版本不直接使用
-%   nor_tau_list, nor_v_list         - 兼容旧接口，本版本不直接使用
+%   AFDM_AF_Freq                     - 频域单位功率二维理论模糊函数
 %   index_delay_set_fracEst          - Newton 局部窗口在接收时延轴上的索引
 %   index_Doppler_set_fracEst        - Newton 局部窗口在接收 Doppler 轴上的索引
-%   Ts                               - 上采样采样周期，单位 s
-%   delta_f                          - 子载波间隔，单位 Hz
 %   Delta_tau, Delta_v               - 理论模糊函数时延/Doppler 网格间隔
-%   N, L                             - AFDM 子载波数和时域过采样倍数
 %   L_delay, L_Doppler               - 接收搜索面的时延/Doppler 采样倍率
 %   L_delay_noDelayDop               - 理论模糊函数时延维采样倍率
 %   L_Doppler_noDelayDop             - 理论模糊函数 Doppler 维采样倍率
-%   max_norDelay, max_norDoppler     - 接收搜索区域边界
 %   P_sig_strong_nor                 - 当前目标匹配滤波功率/增益估计
-%   para                             - 波形参数，符号数使用 para.Nsym
+%   para                             - 波形参数，符号数使用 para.Nsym 
+%   RM_VM_comp_bin                   - 距离徙动和多普勒徙动在粗估计补偿徙动的时候移动了多少格
 %   D_func                           - 当前 Newton 局部窗口的实际补偿后 ML 面
 %   cfg                              - 当前配置，包含补偿位移和symbol_power_weight
 %
@@ -57,16 +52,23 @@ function [J, H, response_migration] = f_grad2DAmbigFunc_dealyDoppler_noParfor_ne
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
     %% 1. 输入检查及补偿位移读取
-    % [num_delay, num_doppler] = size(AFDM_AF_time);
-    [num_delay, num_doppler] = size(AFDM_AF_F);
+    Ts = para.Ts;
+    delta_f = para.delta_f;
+    L = para.L;
+    max_norDelay = cfg.max_nor_delay_no_upsample;               % 未过采样的最大归一化时延
+    max_norDoppler = cfg.max_nor_doppler_abs;                   % 最大归一化多普勒，绝对值
+
+    [num_delay, num_doppler] = size(AFDM_AF_Freq);
     symbol_weights = cfg.symbol_power_weight(1:para.Nsym);
     symbol_weights = symbol_weights(:);
-    expected_delay = N * L * L_delay_noDelayDop;
-    expected_doppler = N * L * L_Doppler_noDelayDop;
+    % expected_delay = N * L * L_delay_noDelayDop;
+    % expected_doppler = N * L * L_Doppler_noDelayDop;
 
     % v8 粗补偿函数保存的是计算出的正向徙动 bin；实际对 ML 面采用反向移位。
-    delay_shift_amount = -cfg.migration_compensate_bin(1, :).';
-    doppler_shift_amount = -cfg.migration_compensate_bin(2, :).';
+    % delay_shift_amount = -cfg.migration_compensate_bin(1, :).';
+    % doppler_shift_amount = -cfg.migration_compensate_bin(2, :).';
+    delay_shift_amount = -RM_VM_comp_bin(1, :).';
+    doppler_shift_amount = -RM_VM_comp_bin(2, :).';
     compensation_shift = [delay_shift_amount, doppler_shift_amount];
 
     compensation_shift = round(compensation_shift);
@@ -95,7 +97,7 @@ function [J, H, response_migration] = f_grad2DAmbigFunc_dealyDoppler_noParfor_ne
     doppler_phase_d2 = doppler_derivative.^2 .* doppler_phase;
     initial_delay_phase = exp(delay_scale * tau0 .* delay_bins).';
     % AFDM_AF_freq = fft(AFDM_AF_time, [], 1);
-    AFDM_AF_freq = AFDM_AF_F;
+    AFDM_AF_freq = AFDM_AF_Freq;
 
     delay_stride = L_delay_noDelayDop / L_delay;
 
@@ -164,36 +166,6 @@ function [J, H, response_migration] = f_grad2DAmbigFunc_dealyDoppler_noParfor_ne
     response_second_delay = response_local(:, :, 4);
     response_second_delay_doppler = response_local(:, :, 5);
     response_second_doppler = response_local(:, :, 6);
-
-
-    % figure;
-    % [X, Y] = meshgrid(index_Doppler_set_fracEst, index_delay_set_fracEst);
-    % mesh(X, Y, 10 * log10(D_func / max(max(D_func))));
-    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    % zlabel('Normalized average squared MF');
-    % set(gca, 'FontSize', 10);
-    % title('移位后实际匹配滤波');
-    %
-    % figure;
-    % [X, Y] = meshgrid(index_Doppler_set_fracEst, index_delay_set_fracEst);
-    % mesh(X, Y, 10 * log10(response_migration / max(max(response_migration))));
-    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    % zlabel('Normalized average squared MF');
-    % set(gca, 'FontSize', 10);
-    % title('移位后理论模糊函数');
-    %
-    % err = 10 * log10(D_func / max(max(D_func))) - 10 * log10(response_migration / max(max(response_migration)));
-    % max(max(abs(err)))
-    % figure;
-    % [X, Y] = meshgrid(index_Doppler_set_fracEst, index_delay_set_fracEst);
-    % mesh(X, Y, err);
-    % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-    % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-    % zlabel('Normalized average squared MF');
-    % set(gca, 'FontSize', 10);
-    % title('残差');
 
     %% 4. 使用补偿后的同一理论面及其导数构造 Newton 梯度和 Hessian
     % 最大化目标：Q = 2*P*<Y,A> - P^2*<A,A>。

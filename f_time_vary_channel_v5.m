@@ -45,9 +45,11 @@ function [RxSignal, multiPathSignals, signalPower, noisePower] = f_time_vary_cha
 %  v5    2026-07-08     [Codex]   [修改内容:保持归一化 Doppler 输入，将 Doppler 单位转换整合到相位施加处]
 %  v6    2026-11-24     [罗韬]     [修改内容:改用f_tv_delay_intfrac_v4，避免内存溢出]
 %  ---------------------------------------------------------------------------------
-
+    
+    % 统一为列向量
     pathNorDopplers = pathNorDopplers(:);
-
+    % channelCoefs = channelCoefs(:);
+    % pathDelaysVector = pathDelaysVector(:);
     % 信号长度
     signalLen = length(txSignal);
 
@@ -71,11 +73,9 @@ function [RxSignal, multiPathSignals, signalPower, noisePower] = f_time_vary_cha
         % delaysCrishift(p, :) = maxDelays(p, :);
 
         % 2. 逐点实现分数时延，以适配时变时延。
-        % fracDelayedSignal_ = f_tv_delay_intfrac_v3(IntDelayedSignal, ...
-        %     delaysCrishift(p, :), sincFilterLen);
+        % fracDelayedSignal_ = f_tv_delay_intfrac_v3(IntDelayedSignal, delaysCrishift(p, :), sincFilterLen);
         % v4版本占用更少内存
-        fracDelayedSignal = f_tv_delay_intfrac_v4(IntDelayedSignal, ...
-            delaysCrishift(p, :), sincFilterLen);
+        fracDelayedSignal = f_tv_delay_intfrac_v4(IntDelayedSignal, delaysCrishift(p, :), sincFilterLen);
 
         % 3. 多普勒频移
         % pathNorDopplers(p) 是 nu = f_d / delta_f；

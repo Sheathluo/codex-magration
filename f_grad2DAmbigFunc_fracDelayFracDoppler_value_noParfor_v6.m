@@ -1,5 +1,5 @@
 function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v6( ...
-    X, P, norDelay_strong, norDopper_strong, echo_rows, echo_cols, compensation_shift, para, cfg)
+    AFDM_AF, P, norDelay_strong, norDopper_strong, echo_rows, echo_cols, RM_VM_comp_bin, para, cfg)
 %% 版本信息
 % Copyright (C) 2025 BUAA
 % 原始函数设计：Ni Yuanhan；v2/v3 修改：LuoTao。
@@ -10,12 +10,14 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v6(
 % 保留v4分组、先截取再移位及除以符号数的处理顺序。
 % 2026/12/14 V6.0：要根据粗估计中的移位量，由理论函数构造强目标响应
 % 输入：
-%   X                 - 离线生成的无时延、无多普勒理论模糊函数矩阵
+%   AFDM_AF           - 离线生成的无时延、无多普勒理论模糊函数矩阵
 %   P                 - 目标功率
 %   norDelay_strong   - 每个符号在理论模板网格上的时延，行/列向量均可
 %   norDopper_strong  - 所有符号共用的多普勒，单位为理论模板网格点
 %   para.Nsym         - 积累符号数 K
-%   echo_rows/cols    - 从完整理论模板抽取接收搜索区域的索引
+%   echo_rows/cols    - 从完整理论模板抽取接收搜索区域的索引 
+%   RM_VM_comp_bin    - 距离徙动和多普勒徙动在粗估计补偿徙动的时候移动了多少格，给进来的是粗估计中真实移动了多少格，
+%                       后续使用需要反过来，实际上就是先把时延造出来，然后再根据RM_VM_comp_bin反向移动，后续使用要加个负号
 %   cfg               - flag_delayMigration、2-by-K migration_compensate_bin
 %                       以及逐符号权重 symbol_power_weight（平均值为1）
 % 输出：
@@ -48,18 +50,18 @@ function E_mat_total = f_grad2DAmbigFunc_fracDelayFracDoppler_value_noParfor_v6(
     % v3 只读取前 K 个符号；额外的时延和补偿列不参与当前帧计算。
     delay_values = delay_values(1:num_symbol);
     % compensation_shift = -cfg.migration_compensate_bin(1:2, 1:num_symbol).';
-    [unique_shift, ~, group_index] = unique(compensation_shift, 'rows', 'stable');
+    [unique_shift, ~, group_index] = unique(-RM_VM_comp_bin.', 'rows', 'stable');   % 徙动负号加在这里了
     num_group = size(unique_shift, 1);
     group_members = accumarray(group_index, (1:num_symbol).', [num_group, 1], @(indices) {indices});
 
     %% 2. 公共多普勒移位只计算一次，再缓存时延向频谱
-    [num_delay, num_doppler] = size(X);
+    [num_delay, num_doppler] = size(AFDM_AF);
     delay_bins_centered = ((0:num_delay - 1) - num_delay / 2).';
     doppler_bins_centered = (0:num_doppler - 1) - num_doppler / 2;
     doppler_phase = exp(-1i * 2 * pi / num_doppler * norDopper_strong * doppler_bins_centered);
 
     % 保留 v3 的两次 fftshift 约定，避免改变其频率 bin 和移位定义。
-    doppler_spectrum_centered = fftshift(fft(P * X, [], 2), 2);
+    doppler_spectrum_centered = fftshift(fft(P * AFDM_AF, [], 2), 2);
     template_doppler_shifted = ifft(fftshift(doppler_spectrum_centered .* doppler_phase, 2), [], 2);
     % 多普勒移位仍在完整模板上完成。后续只沿时延维运算，因此可提前
     % 抽取所需多普勒列；列顺序及重复索引保持不变，尚不做 circshift。

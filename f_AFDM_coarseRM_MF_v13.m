@@ -68,7 +68,7 @@ function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_comp
     % set(gca, 'FontSize', 10);
     % % axis([-inf inf -inf inf -40 2]);
     % title('接收回波匹配滤波结果-粗估计函数');
-    % 
+
     % figure;
     % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
     % mesh(X, Y, 10 * log10(Migration_non / max(max(Migration_non))));
@@ -319,7 +319,7 @@ function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_comp
 
     % figure;
     % [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-    % mesh(X, Y, 10 * log10(multi_target_power_profile(:,:,2) / max(max(multi_target_power_profile(:,:,2)))));
+    % mesh(X, Y, 10 * log10(ML_value_refine_set_tensor(:,:,max_page) / max(max(ML_value_refine_set_tensor(:,:,max_page)))));
     % % mesh(X, Y, ML_value_refine_set_aver);
     % ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
     % xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');

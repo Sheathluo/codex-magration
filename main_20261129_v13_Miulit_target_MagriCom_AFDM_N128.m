@@ -34,10 +34,10 @@ para.sinc_filter_len = 300;     % 插值滤波器阶数
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 para.Nsym = 500;                % 符号数/帧数
 add_noise_flag = false;          % 是否加噪 true  false
-para.SNR = -40;
+para.SNR = -10;
 % 随机种子
 % rng('shuffle');
-rng(32);
+% rng(32);
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 % 脉冲成形参数
@@ -85,8 +85,8 @@ cfg.index_start = 0;            % 接收信号起始截取点
 % cfg.rx_L_delay = 1;           % 接收端时延搜索步进为 1/rx_L_delay
 
 % 感知信道目标信道参数
-cfg.Max_num_target_est = 2;         % 接收端 OMP 最多检测目标数，不一定等于真实目标数
-cfg.num_target = 2;                 % 目标数
+cfg.Max_num_target_est = 1;         % 接收端 OMP 最多检测目标数，不一定等于真实目标数
+cfg.num_target = 1;                 % 目标数
 cfg.max_nor_doppler_abs = 15;       % 接收端粗搜索最大归一化多普勒, 实际产生的多普勒是cfg.max_norDoppler-5，累积到雷达图边缘
 cfg.max_nor_delay_no_upsample = para.Ncp - 1;
 cfg.max_nor_delay = cfg.max_nor_delay_no_upsample * para.L - 1;  % 接收端粗搜索最大归一化时延（过采样后）
@@ -95,7 +95,7 @@ cfg.min_nor_delay = 0;                      % 接收端粗搜索最小归一化�
 cfg.min_nor_doppler = -cfg.max_nor_doppler_abs * para.L / 2;
 cfg.max_nor_doppler = cfg.max_nor_doppler_abs * para.L / 2 - 1 / para.L_doppler;
 
-cfg.decimals = 5;               % 时延和多普勒保留小数位数
+cfg.decimals = 4;               % 时延和多普勒保留小数位数
 cfg.guard_interval = 2;         % 时延和多普勒的保护间隔
 % 归一化时延随机范围
 cfg.random_delay_range = [cfg.guard_interval, para.Ncp-cfg.guard_interval];
@@ -175,22 +175,20 @@ AmbigFunc_flip = AmbigFunc_flip / para.N^2;
 
 %% ===================== 4. 感知参数生成 =====================
 % 随机生成增益，时延和多普勒
-cfg.chan_coef = [1];
-% cfg.delay_vec = f_generate_random_num_with_gap(cfg.random_delay_range, cfg.num_target, ...
-%     cfg.decimals, cfg.delay_min_gap);
-% cfg.doppler_vec = f_generate_random_num_with_gap(cfg.random_doppler_range, cfg.num_target, ...
-%     cfg.decimals, cfg.doppler_min_gap);
-cfg.delay_vec = [10.94612];
-cfg.doppler_vec = [-10.99181];
-if cfg.num_target == 2
-    cfg.chan_coef = [0.9, 0.5];
-    cfg.delay_vec = [8.1686, 9.4012];
-    cfg.doppler_vec = [-5.5693, 2.7325];
-elseif cfg.num_target == 3
-    cfg.chan_coef = [0.9, 0.6, 0.3];
-    cfg.delay_vec = [8.1686, 9.4012, 20.8272];
-    cfg.doppler_vec = [-5.5693, 2.7325, -1.8434];
-end
+cfg.chan_coef_no_sort = f_generate_random_num_with_gap([0.1,1], cfg.num_target, cfg.decimals, 0.1);
+cfg.delay_vec_no_sort = f_generate_random_num_with_gap(cfg.random_delay_range, cfg.num_target, ...
+    cfg.decimals, cfg.delay_min_gap);
+cfg.doppler_vec_no_sort = f_generate_random_num_with_gap(cfg.random_doppler_range, cfg.num_target, ...
+    cfg.decimals, cfg.doppler_min_gap);
+% cfg.chan_coef_no_sort = [0.9, 0.25, 0.3];
+% cfg.delay_vec_no_sort = [5.0934, 6.5724, 3.9134];
+% cfg.doppler_vec_no_sort = [2.8913, 3.8173, 2.032];
+
+[cfg.chan_coef, cfg.delay_vec, cfg.doppler_vec] = sort_by_chan_coef(...
+    cfg.chan_coef_no_sort, cfg.delay_vec_no_sort, cfg.doppler_vec_no_sort);
+% cfg.delay_vec
+% cfg.doppler_vec
+
 %% ===================== 5. 发送信号生成 =====================
 % 生成该时延和多普勒条件下的目标运动轨迹
 [chan_coef, doppler_i_cal, delay_i_cal, tau_vector, true_range, true_velocity_rad, delay_max] = ...
@@ -260,27 +258,56 @@ Rx_PS_remove_GPS = f_AFDM_Rx_preprocess_v1(Rx_echo_signal, cfg, para);
 % delay_search_grid = cfg.min_nor_delay:rft_delay_step:cfg.max_nor_delay;
 % doppler_search_grid = cfg.min_nor_doppler:cfg.delta_fd:cfg.max_nor_doppler;
 
-% v16 的粗搜索与精估计使用同一套粗网格，时延行索引对应实际补偿格。
+% [delay_search_grid, doppler_search_grid] = f_RFT_searchRange_v1(para.SNR, cfg.delay_vec, ...
+%     cfg.doppler_vec, para.Nsym, cfg.min_nor_delay, cfg.max_nor_delay, cfg.min_nor_doppler, ...
+%     cfg.max_nor_doppler, algorithm.coarse_delay_search_step, algorithm.coarse_doppler_search_step);
+
+% v10 两阶段非相干搜索。粗搜沿用 AFNE 网格，局部网格仅用于 RFT。
 delay_search_grid = algorithm.nor_delay_search_set;
 doppler_search_grid = algorithm.nor_doppler_search_set;
+rft_local_delay_half_width = algorithm.coarse_delay_search_step;      % 局部时延半宽，tau*fs_up。
+rft_local_doppler_half_width = algorithm.coarse_doppler_search_step;  % 局部多普勒半宽，fd/delta_f。
+rft_local_delay_step = 0.005;                 % 局部时延最大步长，tau*fs_up。
+% rft_local_doppler_step = cfg.delta_fd_nor/2;  % 沿用此前的局部多普勒步长，fd/delta_f。
+rft_local_doppler_step = 0.001;
+% 第一阶段：在非相干粗功率面上找二维局部峰，按原功率选细搜起点。
+rft_timer = tic;
+[~, RFT_coarse_peaks_v10, ~, RFT_map_no, rft_missing_coarse] = f_AFDM_RFT_v10( ...
+    Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, ...
+    para, cfg.Max_num_target_est);
+rft_coarse_time_v10 = toc(rft_timer);
 
-% [~, RFT_noc_paramenter_esti] = f_AFDM_RFT_v5(Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, ...
-%     delay_search_grid, doppler_search_grid, cfg, para);
-% RFT_noc_paramenter_esti = [0,0];
+% 第二阶段：逐个细搜，在每个局部窗口保留最高的非相干局部峰。
+rft_timer = tic;
+RFT_no_paramenter_esti_v10 = zeros(0, 3);  % 时延、多普勒、非相干峰值功率。
+rft_missing_local = 0;
+for target_idx = 1:size(RFT_coarse_peaks_v10, 1)
+    coarse_delay = RFT_coarse_peaks_v10(target_idx, 1);
+    coarse_doppler = RFT_coarse_peaks_v10(target_idx, 2);
+    delay_low = max(delay_search_grid(1), coarse_delay - rft_local_delay_half_width);
+    delay_high = min(delay_search_grid(end), coarse_delay + rft_local_delay_half_width);
+    doppler_low = max(doppler_search_grid(1), coarse_doppler - rft_local_doppler_half_width);
+    doppler_high = min(doppler_search_grid(end), coarse_doppler + rft_local_doppler_half_width);
 
-% [~, RFT_no_paramenter_esti_v6, RFT_map, RFT_map_no] = f_AFDM_RFT_v6(Rx_PS_remove_GPS, ...
-%     Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, para);
-% RFT_no_paramenter_esti_v6 = [0,0];
+    % 用等间隔网格保留两端点，实际步长不超过设定值。
+    local_delay_grid = linspace(delay_low, delay_high, ceil((delay_high - delay_low)/rft_local_delay_step) + 1);
+    local_doppler_grid = linspace(doppler_low, doppler_high, ceil((doppler_high - doppler_low)/rft_local_doppler_step) + 1);
+    [~, local_peak, ~, ~, local_missing] = f_AFDM_RFT_v10( ...
+        Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, local_delay_grid, local_doppler_grid, para, 1);
+    RFT_no_paramenter_esti_v10 = [RFT_no_paramenter_esti_v10; local_peak];
+    rft_missing_local = rft_missing_local + local_missing(2);
+end
+rft_local_time_v10 = toc(rft_timer);
+rft_time_v10 = rft_coarse_time_v10 + rft_local_time_v10;
 
-
-% figure;
-% [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
-% mesh(X, Y, 10 * log10(RFT_map_no / max(max(RFT_map_no))));
-% ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
-% xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
-% zlabel('Normalized average squared MF');
-% set(gca, 'FontSize', 10);
-% title('RFT-补偿徙动后-非相干累积-粗估计函数');
+figure;
+[X, Y] = meshgrid(doppler_search_grid, delay_search_grid);
+mesh(X, Y, 10 * log10(RFT_map_no / max(max(RFT_map_no))));
+ylabel('Normalized delay $\tau$', 'Interpreter', 'latex');
+xlabel('Normalized Doppler $\nu$', 'Interpreter', 'latex');
+zlabel('Normalized average squared MF');
+set(gca, 'FontSize', 10);
+title('RFT-补偿徙动后-非相干累积-粗估计函数');
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%% 1.RFT算法-end %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -290,15 +317,18 @@ doppler_search_grid = algorithm.nor_doppler_search_set;
 % [ML_value_refine_set_aver_v12, ~, Migration_non_v12, migration_compensate_bin_v12] = f_AFDM_coarseRM_MF_v12( ...
 %     Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, para, algorithm, cfg);
 
-[ML_value_refine_set_aver_matrix, RM_compensated_max_page, all_range_migration_compensate_bin, ~, Migration_non] = ...
+afne_coarse_timer = tic;
+[ML_value_refine_set_aver_matrix, RM_compensated_max_page, all_RM_compensate_bin, ~, Migration_non] = ...
     f_AFDM_coarseRM_MF_v13(Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, para, algorithm, cfg);
+afne_coarse_time = toc(afne_coarse_timer);
 
 % max_num_peaks = 3;
 % [coarse_RM_map, peaks, peak_delay_shift_bins, Migration_non_v14] = f_AFDM_coarseRM_MF_v14( ...
 %     Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, para, algorithm, cfg, max_num_peaks);
 
 % [RFT_power_map, peaks, RFT_peak_delay_shift_bins, RFT_refine_power_map, Migration_non] = f_AFDM_RFT_coarse_v16( ...
-%     Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, delay_search_grid, doppler_search_grid, cfg, para, max_num_peaks);
+%     Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, algorithm.nor_delay_search_set, algorithm.nor_doppler_search_set, ...
+%     cfg, para, max_num_peaks);
 
 figure;
 [X, Y] = meshgrid(algorithm.nor_doppler_search_set, algorithm.nor_delay_search_set);
@@ -313,30 +343,125 @@ title('AFNE-补偿徙动后-非相干累积-粗估计函数');
 
 % fprintf('\nf_AFDM_coarseRM_MF_v13 粗估计\n');
 cfg.RM_compensated_max_page = RM_compensated_max_page;
-cfg.migration_compensate_bin = [all_range_migration_compensate_bin(RM_compensated_max_page, :); zeros(1,para.Nsym)];
-cfg.all_range_migration_compensate_bin = all_range_migration_compensate_bin;
+cfg.migration_compensate_bin = [all_RM_compensate_bin(RM_compensated_max_page, :); zeros(1,para.Nsym)];
+cfg.all_RM_compensate_bin = all_RM_compensate_bin;
 
-AFNE_parameters_esti = f_paraEstibyGradDesc_newtonOMP_multiTarget_v10( ...
-    ML_value_refine_set_aver_matrix, AmbigFunc_flip, delay_search_grid, doppler_search_grid, ...
+% 分别记录三版精估计函数的完整调用耗时，单位为秒。
+afne_timer = tic;
+AFNE_parameters_esti_v11 = f_paraEstibyGradDesc_newtonOMP_multiTarget_v11( ...
+    ML_value_refine_set_aver_matrix, AmbigFunc_flip, algorithm.nor_delay_search_set, algorithm.nor_doppler_search_set, ...
     algorithm.coarse_delay_search_step_grid, algorithm.coarse_doppler_search_step_grid, ...
     cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, algorithm.N_delay_peak, algorithm.N_doppler_peak, ...
     algorithm.Num_iter_single, algorithm.Num_iter_cyclic, ...
     Th_noTarget, cfg.Max_num_target_est, Migration_non, para, cfg);
+afne_time_v11 = toc(afne_timer);
 
-% 精估计内部对输入格数取负，恢复精估计功率图实际使用的逐符号位移。
-% cfg.migration_compensate_bin = [-RFT_peak_delay_shift_bins(1,:); zeros(1,para.Nsym)];
-% fprintf('f_AFDM_RFT_coarse_v16 粗估计\n');
-% AFNE_parameters_esti = f_paraEstibyGradDesc_newtonOMP_multiTarget_v10( ...
-%     RFT_refine_power_map, AmbigFunc_flip, delay_search_grid, doppler_search_grid, ...
-%     algorithm.coarse_delay_search_step_grid, algorithm.coarse_doppler_search_step_grid, ...
-%     cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, algorithm.N_delay_peak, algorithm.N_doppler_peak, ...
-%     algorithm.Num_iter_single, algorithm.Num_iter_cyclic, ...
-%     Th_noTarget, cfg.Max_num_target_est, Migration_non, para, cfg);
+afne_timer = tic;
+AFNE_parameters_esti_v12 = f_paraEstibyGradDesc_newtonOMP_multiTarget_v12( ...
+    ML_value_refine_set_aver_matrix, AmbigFunc_flip, algorithm.nor_delay_search_set, algorithm.nor_doppler_search_set, ...
+    algorithm.coarse_delay_search_step_grid, algorithm.coarse_doppler_search_step_grid, ...
+    cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, algorithm.N_delay_peak, algorithm.N_doppler_peak, ...
+    algorithm.Num_iter_single, algorithm.Num_iter_cyclic, ...
+    Th_noTarget, cfg.Max_num_target_est, Migration_non, para, cfg,...
+    Rx_PS_remove_GPS, Tx_signal, Tx_signal_PS_AFDM_eff);
+afne_time_v12 = toc(afne_timer);
 
-% fprintf('RFT归一化时延估计误差 = %.5f \n', cfg.delay_vec - RFT_parameters_esti(1));
-% fprintf('RFT归一化多普勒估计误差 = %.5f \n', cfg.doppler_vec - RFT_parameters_esti(2));
+afne_timer = tic;
+AFNE_parameters_esti_v13 = f_paraEstibyGradDesc_newtonOMP_multiTarget_v13( ...
+    ML_value_refine_set_aver_matrix, AmbigFunc_flip, algorithm.nor_delay_search_set, algorithm.nor_doppler_search_set, ...
+    algorithm.coarse_delay_search_step_grid, algorithm.coarse_doppler_search_step_grid, ...
+    cfg.max_nor_delay_no_upsample, cfg.max_nor_doppler_abs, algorithm.N_delay_peak, algorithm.N_doppler_peak, ...
+    algorithm.Num_iter_single, algorithm.Num_iter_cyclic, ...
+    Th_noTarget, cfg.Max_num_target_est, Migration_non, para, cfg);
+afne_time_v13 = toc(afne_timer);
 
-% fprintf('RFT-old归一化时延估计误差 = %.5f \n', cfg.delay_vec - RFT_noc_paramenter_esti(1));
-% fprintf('RFT-old归一化多普勒估计误差 = %.5f \n', cfg.doppler_vec - RFT_noc_paramenter_esti(2));
+% 粗估计只运行一次，三版的总耗时分别加上同一笔粗估计耗时。
+afne_total_times = afne_coarse_time + [afne_time_v11, afne_time_v12, afne_time_v13];
+fprintf('\n=========== RFT 和 AFNE 函数耗时（秒） ===========\n');
+fprintf('RFT v10 总计 %.4f 秒（非相干粗搜 %.4f 秒，非相干细搜 %.4f 秒）\n', ...
+    rft_time_v10, rft_coarse_time_v10, rft_local_time_v10);
+fprintf('RFT v10 少报 %d 个（粗搜 %d 个，细搜 %d 个）\n', ...
+    rft_missing_coarse(2) + rft_missing_local, rft_missing_coarse(2), rft_missing_local);
+fprintf('AFNE 共用粗估计 %.4f 秒\n', afne_coarse_time);
+fprintf('AFNE v11（粗估计 + 精估计） %.4f 秒\nAFNE v12（粗估计 + 精估计） %.4f 秒\nAFNE v13（粗估计 + 精估计） %.4f 秒\n', ...
+    afne_total_times);
+
+%%%%% （2）三版精估计误差汇总 %%%%%
+% 真值和估计值均按目标幅度从大到小排列，按列计算误差。
+target_truth = [cfg.delay_vec(:).'; cfg.doppler_vec(:).'; abs(cfg.chan_coef(:)).'];
+num_truth_targets = size(target_truth, 2);
+esti_versions = {'v11', 'v12', 'v13'};
+esti_by_version = {AFNE_parameters_esti_v11, AFNE_parameters_esti_v12, AFNE_parameters_esti_v13};
+esti_errors = nan(3, num_truth_targets, numel(esti_versions));
+num_reported_targets = zeros(1, numel(esti_versions));
+
+for version_idx = 1:numel(esti_versions)
+    estimate = esti_by_version{version_idx};
+    num_reported_targets(version_idx) = min(num_truth_targets, size(estimate, 2));
+    target_cols = 1:num_reported_targets(version_idx);
+    if isempty(target_cols)
+        continue;
+    end
+
+    estimate = estimate(:, target_cols);
+    % 第三行输出是功率，开平方后与真实幅度比较。无效功率对应 NaN 幅度误差。
+    invalid_power = ~isfinite(estimate(3, :)) | estimate(3, :) < 0;
+    estimate(3, invalid_power) = NaN;
+    estimate(3, :) = sqrt(estimate(3, :));
+    esti_errors(:, target_cols, version_idx) = target_truth(:, target_cols) - estimate;
+end
+
+fprintf('\n=========== 三版 AFNE 精估计误差（真值减估计值） ===========\n');
+fprintf('目标\t版本\t归一化时延误差\t归一化多普勒误差\t幅度误差\n');
+for target_idx = 1:num_truth_targets
+    for version_idx = 1:numel(esti_versions)
+        if target_idx <= num_reported_targets(version_idx)
+            fprintf('%d\t%s\t%+.8f\t%+.8f\t%+.8f\n', ...
+                target_idx, esti_versions{version_idx}, esti_errors(:, target_idx, version_idx));
+        else
+            fprintf('%d\t%s\t未输出估计\n', target_idx, esti_versions{version_idx});
+        end
+    end
+end
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%% 2.AFNE算法-end %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%% （3）两阶段 RFT 与 AFNE 精估计对照 %%%%%
+% RFT 精估计沿用粗峰功率顺序。仅在误差统计时按两轴格距将估计与真值一对一对应。
+rft_errors = nan(3, num_truth_targets);
+rft_amplitude = nan(1, num_truth_targets);
+if ~isempty(RFT_no_paramenter_esti_v10)
+    rft_delay_diff = target_truth(1, :).' - RFT_no_paramenter_esti_v10(:, 1).';
+    rft_doppler_diff = target_truth(2, :).' - RFT_no_paramenter_esti_v10(:, 2).';
+    rft_match_cost = (rft_delay_diff / algorithm.coarse_delay_search_step).^2 + ...
+        (rft_doppler_diff / algorithm.coarse_doppler_search_step).^2;
+    rft_pairs = matchpairs(rft_match_cost, 1 + num_truth_targets * max(rft_match_cost, [], 'all'));
+    rft_truth_cols = rft_pairs(:, 1);
+    rft_matched = RFT_no_paramenter_esti_v10(rft_pairs(:, 2), :).';
+    % 匹配时非相干峰功率约为 |增益|^2 * mean(E_symbol.^2)，先除以参考功率因子再开平方。
+    % rft_matched(3, :) = sqrt(rft_matched(3, :) / mean(E_symbol.^2));
+    rft_matched(3, :) = sqrt(rft_matched(3, :));
+    rft_amplitude(rft_truth_cols) = rft_matched(3, :);
+    rft_errors(:, rft_truth_cols) = target_truth(:, rft_truth_cols) - rft_matched;
+end
+
+fprintf('\n=========== 同一回波的 RFT / AFNE 误差对照（真值减估计值） ===========\n');
+fprintf('目标\t算法\t\t归一化时延误差\t归一化多普勒误差\t幅度估计\t\t幅度误差\n');
+for target_idx = 1:num_truth_targets
+    if all(isfinite(rft_errors(1:2, target_idx)))
+        fprintf('%d\tRFT v10 估计\t%+.8f\t%+.8f\t%.8f\t%+.8f\n', ...
+            target_idx, rft_errors(1:2, target_idx), rft_amplitude(target_idx), rft_errors(3, target_idx));
+    else
+        fprintf('%d\tRFT v10 估计\t少报\n', target_idx);
+    end
+    for version_idx = 1:numel(esti_versions)
+        if target_idx <= num_reported_targets(version_idx)
+            afne_amplitude = target_truth(3, target_idx) - esti_errors(3, target_idx, version_idx);
+            fprintf('%d\tAFNE %s 精估计\t%+.8f\t%+.8f\t%.8f\t%+.8f\n', ...
+                target_idx, esti_versions{version_idx}, esti_errors(1:2, target_idx, version_idx), ...
+                afne_amplitude, esti_errors(3, target_idx, version_idx));
+        else
+            fprintf('%d\tAFNE %s 精估计\t未输出估计\n', target_idx, esti_versions{version_idx});
+        end
+    end
+end
