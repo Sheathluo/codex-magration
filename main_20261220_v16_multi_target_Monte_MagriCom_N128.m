@@ -112,9 +112,9 @@ cfg.min_nor_doppler = -cfg.max_nor_doppler_abs * para.L / 2;
 cfg.max_nor_doppler = cfg.max_nor_doppler_abs * para.L / 2 - 1 / para.L_doppler;
 
 cfg.decimals = 4;               % 时延和多普勒保留小数位数
-cfg.guard_interval = 2;         % 时延和多普勒的保护间隔
+cfg.guard_interval = 4;         % 时延和多普勒的保护间隔
 % 归一化时延随机范围
-cfg.random_delay_range = [cfg.guard_interval, para.Ncp-cfg.guard_interval];
+cfg.random_delay_range = [cfg.guard_interval, 2*(para.Ncp-cfg.guard_interval)];
 % 归一化多普勒随机范围
 cfg.random_doppler_range = [-cfg.max_nor_doppler+cfg.guard_interval,  cfg.max_nor_doppler-cfg.guard_interval];
 cfg.delay_min_gap = 2;             % 多目标时，不同目标归一化时延的最小间隔
@@ -232,23 +232,36 @@ RFT_delay_esti_RMSE = zeros(1,snr_len);
 RFT_doppler_esti_RMSE = zeros(1,snr_len);
 RFT_channel_coef_esti_RMSE = zeros(1,snr_len);
 
+% 逐次原始估计按 SNR 另存
+trialSaveFolder = fullfile('./result', string(datetime('today','Format','yyyy-MM-dd')), ...
+    "trial_estimates_" + string(datetime('now','Format','yyyyMMdd_HHmmss_SSS')));
+mkdir(trialSaveFolder);
+
 for snr_idx = 1:snr_len
     snr = para.SNR(snr_idx);
 
+    % 每个单元对应一次试验，每行一个目标，前两列为 tau*fs_up 和 fd/delta_f。
+    trial_truth = cell(nTrial, 1);     % 第三列为真实幅度
+    AFNE_raw = cell(nTrial, 1);        % 第三列为截断前功率
+    RFT_raw = cell(nTrial, 1);         % 第三列为非相干峰值功率，缺峰保留 NaN
+
     tic;                    % 开始计时
-    parfor trial_idx = 1:nTrial
-    % for trial_idx = 1:nTrial
+    % parfor trial_idx = 1:nTrial
+    for trial_idx = 1:nTrial
         cfg_trail = cfg;
         algorithm_AFNE_trail = algorithm_AFNE;
 
         % ===================== 4.1 生成感知参数 =====================
-        chan_coef_no_sort = f_generate_random_num_with_gap([0.1,1], cfg_trail.num_target, cfg_trail.decimals, 0.1);
+        chan_coef_no_sort = f_generate_random_num_with_gap([0.3,1], cfg_trail.num_target, cfg_trail.decimals, 0.1);
         delay_vec_no_sort = f_generate_random_num_with_gap(cfg_trail.random_delay_range, cfg_trail.num_target, ...
             cfg_trail.decimals, cfg_trail.delay_min_gap);
-        doppler_vec_no_sort = f_generate_random_num_with_gap(cfg_trail.random_doppler_range, cfg_trail.num_target, ...
-            cfg_trail.decimals, cfg_trail.doppler_min_gap);
+        % doppler_vec_no_sort = f_generate_random_num_with_gap(cfg_trail.random_doppler_range, cfg_trail.num_target, ...
+        %     cfg_trail.decimals, cfg_trail.doppler_min_gap);
+        doppler_vec_no_sort = [4.12694];
         [cfg_trail.chan_coef, cfg_trail.delay_vec, cfg_trail.doppler_vec] = sort_by_chan_coef(chan_coef_no_sort, ...
             delay_vec_no_sort, doppler_vec_no_sort);
+
+        trial_truth{trial_idx} = [cfg_trail.delay_vec(:), cfg_trail.doppler_vec(:), cfg_trail.chan_coef(:)];
 
         % 保存每次的时延、多普勒和增益
         delay_real_matrix(snr_idx, trial_idx, :) = cfg_trail.delay_vec;
@@ -302,6 +315,7 @@ for snr_idx = 1:snr_len
             algorithm_AFNE_trail.Num_iter_single, algorithm_AFNE_trail.Num_iter_cyclic, ...
             Th_noTarget, cfg_trail.Max_num_target_est, Migration_non, para, cfg_trail);
         
+        AFNE_raw{trial_idx} = AFNE_parameters_esti.';
         row = 3;                 % 要限制的列
         AFNE_parameters_esti(row, AFNE_parameters_esti(row, :) > 1) = 1;
 
@@ -326,7 +340,7 @@ for snr_idx = 1:snr_len
         
         % 为了减少计算量，根据SNR和符号数量设置参数搜索范围
         [delay_search_grid, doppler_search_grid, rft_steps, ~, rft_is_global] = ...
-            f_RFT_searchRange_v3(para.SNR, cfg_trail.delay_vec, cfg_trail.doppler_vec, para.Nsym, ...
+            f_RFT_searchRange_v3(snr, cfg_trail.delay_vec, cfg_trail.doppler_vec, para.Nsym, ...
             cfg_trail.min_nor_delay, cfg_trail.max_nor_delay, cfg_trail.min_nor_doppler, cfg_trail.max_nor_doppler, ...
             algorithm_AFNE.coarse_delay_search_step, algorithm_AFNE.coarse_doppler_search_step, cfg_trail.num_target);
         % 低SNR下按照网格来全局搜索
@@ -345,18 +359,26 @@ for snr_idx = 1:snr_len
         RFT_map_no = zeros(size(delay_search_grid,2), size(doppler_search_grid,2), rft_num_windows);
         RFT_noc_paramenter_esti = zeros(0,3);  % 每行 [时延, 多普勒, 非相干峰值功率]
         rft_missing = 0;
+        rft_raw_peaks = nan(rft_num_windows * rft_num_peaks, 3);
         for window_idx = 1:rft_num_windows
             [~, RFT_peaks, ~, RFT_map_no(:,:,window_idx), missing] = f_AFDM_RFT_v10( ...
                 Rx_PS_remove_GPS, Tx_signal_PS_AFDM_eff, delay_search_grid(window_idx,:), ...
                 doppler_search_grid(window_idx,:), para, rft_num_peaks);
+            % 全局按峰值顺序记录，局部按窗口编号记录，不用随机值补缺峰。
+            if ~isempty(RFT_peaks)
+                raw_rows = (window_idx - 1) * rft_num_peaks + (1:size(RFT_peaks, 1));
+                rft_raw_peaks(raw_rows, :) = RFT_peaks;
+            end
             RFT_noc_paramenter_esti = [RFT_noc_paramenter_esti; RFT_peaks];
             rft_missing = rft_missing + missing(2);
         end
 
+        RFT_raw{trial_idx} = rft_raw_peaks;
+
         % 为了仿RMSE性能，不能有目标缺的，有缺的就直接用随机代替。粗估计有漏检的 or 返回数组是空的 or 所有返回值都是空
         if isempty(RFT_noc_paramenter_esti) || all(RFT_noc_paramenter_esti(:) == 0)
             % 所有随机都需要随机生成
-            lack_chan_coef_no_sort = f_generate_random_num_with_gap([0.1,1], cfg_trail.Max_num_target_est, cfg_trail.decimals, 0.2);
+            lack_chan_coef_no_sort = f_generate_random_num_with_gap([0.3,1], cfg_trail.Max_num_target_est, cfg_trail.decimals, 0.2);
             lack_delay_vec_no_sort_no = f_generate_random_num_with_gap(cfg_trail.random_delay_range, cfg_trail.Max_num_target_est, ...
                 cfg_trail.decimals, cfg_trail.delay_min_gap);
             lack_doppler_vec_no_sort_no = f_generate_random_num_with_gap(cfg_trail.random_doppler_range, cfg_trail.Max_num_target_est, ...
@@ -373,7 +395,7 @@ for snr_idx = 1:snr_len
         elseif rft_missing > 0 
             num_lack_target = rft_missing;
             % 要随机生成一些目标，然后排序
-            lack_chan_coef_no_sort = f_generate_random_num_with_gap([0.1,1], num_lack_target, cfg_trail.decimals, 0.2);
+            lack_chan_coef_no_sort = f_generate_random_num_with_gap([0.3,1], num_lack_target, cfg_trail.decimals, 0.2);
             lack_delay_vec_no_sort_no = f_generate_random_num_with_gap(cfg_trail.random_delay_range, num_lack_target, ...
                 cfg_trail.decimals, cfg_trail.delay_min_gap);
             lack_doppler_vec_no_sort_no = f_generate_random_num_with_gap(cfg_trail.random_doppler_range, num_lack_target, ...
@@ -477,29 +499,29 @@ for snr_idx = 1:snr_len
     nTrial_ = 1000;
     Estimated_time = elapsedTime * (nTrial_ / nTrial) * snr_len / 3600;
     fprintf('仿真%d次预计耗时: %.2f 小时\n', nTrial_, Estimated_time);
-    % 如果是多目标，先对各个目标的误差求个均值
+    % 对各目标的误差平方求均值，单目标时保留该目标的误差平方
     AFNE_err_delay_matrix = abs(AFNE_err_delay_matrix);
     AFNE_err_doppler_matrix = abs(AFNE_err_doppler_matrix);
     AFNE_err_channel_coef_matrix = abs(AFNE_err_channel_coef_matrix);
-    AFNE_err_delay_matrix_multi_target_mean = mean(AFNE_err_delay_matrix, 3);
-    AFNE_err_doppler_matrix_multi_target_mean = mean(AFNE_err_doppler_matrix, 3);
-    AFNE_err_channel_coef_matrix_multi_target_mean = mean(AFNE_err_channel_coef_matrix, 3);
+    AFNE_err_delay_matrix_multi_target_mean = mean(AFNE_err_delay_matrix.^2, 3);
+    AFNE_err_doppler_matrix_multi_target_mean = mean(AFNE_err_doppler_matrix.^2, 3);
+    AFNE_err_channel_coef_matrix_multi_target_mean = mean(AFNE_err_channel_coef_matrix.^2, 3);
 
     RFT_err_delay_matrix = abs(RFT_err_delay_matrix);
     RFT_err_doppler_matrix = abs(RFT_err_doppler_matrix);
     RFT_err_channel_coef_matrix = abs(RFT_err_channel_coef_matrix);
-    RFT_err_delay_matrix_multi_target_mean = mean(RFT_err_delay_matrix, 3);
-    RFT_err_doppler_matrix_multi_target_mean = mean(RFT_err_doppler_matrix, 3);
-    RFT_err_channel_coef_matrix_multi_target_mean = mean(RFT_err_channel_coef_matrix, 3);
+    RFT_err_delay_matrix_multi_target_mean = mean(RFT_err_delay_matrix.^2, 3);
+    RFT_err_doppler_matrix_multi_target_mean = mean(RFT_err_doppler_matrix.^2, 3);
+    RFT_err_channel_coef_matrix_multi_target_mean = mean(RFT_err_channel_coef_matrix.^2, 3);
 
-    % 再求RMSE
-    AFNE_delay_esti_RMSE = sqrt(mean(AFNE_err_delay_matrix_multi_target_mean.^2, 2));
-    AFNE_doppler_esti_RMSE = sqrt(mean(AFNE_err_doppler_matrix_multi_target_mean.^2, 2));
-    AFNE_channel_coef_esti_RMSE = sqrt(mean(AFNE_err_channel_coef_matrix_multi_target_mean.^2, 2));
+    % 各 SNR 分别对试验求均值，再开方得到 RMSE
+    AFNE_delay_esti_RMSE = sqrt(mean(AFNE_err_delay_matrix_multi_target_mean, 2));
+    AFNE_doppler_esti_RMSE = sqrt(mean(AFNE_err_doppler_matrix_multi_target_mean, 2));
+    AFNE_channel_coef_esti_RMSE = sqrt(mean(AFNE_err_channel_coef_matrix_multi_target_mean, 2));
 
-    RFT_delay_esti_RMSE = sqrt(mean(RFT_err_delay_matrix_multi_target_mean.^2, 2));
-    RFT_doppler_esti_RMSE = sqrt(mean(RFT_err_doppler_matrix_multi_target_mean.^2, 2));
-    RFT_channel_coef_esti_RMSE = sqrt(mean(RFT_err_channel_coef_matrix_multi_target_mean.^2, 2));
+    RFT_delay_esti_RMSE = sqrt(mean(RFT_err_delay_matrix_multi_target_mean, 2));
+    RFT_doppler_esti_RMSE = sqrt(mean(RFT_err_doppler_matrix_multi_target_mean, 2));
+    RFT_channel_coef_esti_RMSE = sqrt(mean(RFT_err_channel_coef_matrix_multi_target_mean, 2));
 
     fprintf('\nSNR=%d dB仿真完成，耗时: %.4f 秒', snr, elapsedTime);
     fprintf('\n AFNE delay RMSE = %.5f', AFNE_delay_esti_RMSE(snr_idx));
@@ -510,6 +532,9 @@ for snr_idx = 1:snr_len
     fprintf('\n RFT doppler RMSE = %.5f', RFT_doppler_esti_RMSE(snr_idx));
     fprintf('\n RFT amplitude RMSE = %.5f', RFT_channel_coef_esti_RMSE(snr_idx));
 
+    % 本档全部试验结束后单独写入一个 MAT 文件。
+    trialSavePath = fullfile(trialSaveFolder, sprintf('SNR_%02d_%gdB.mat', snr_idx, snr));
+    save(trialSavePath, 'snr', 'snr_idx', 'trial_truth', 'AFNE_raw', 'RFT_raw');
 end
 
 figure;

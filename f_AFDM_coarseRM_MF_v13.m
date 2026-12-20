@@ -184,27 +184,27 @@ function [coarse_RM_compensate_matrix, RM_compensated_max_page, range_migra_comp
 
         %%%%%%%%%%%%%%%%%%%%%%% 相干累积 %%%%%%%%%%%%%%%%%%%%%%%%%%
         % 补偿慢时间的相位
-        slow_time_phase = exp(-1i * 2 * pi * Nor_doppler_Search_real(dop_idx) / (para.Nc * para.L) .* symbol_data_start);
-        ML_slow_time_doppler_aligned =  ML_delay_aligned .* reshape(slow_time_phase, 1, 1, para.Nsym);
-        % 相干积累
-        ML_value_coh = abs(sum(ML_slow_time_doppler_aligned,3)).^2./para.Nsym^2;
-        % 相干累积符号数
-        num_sym_coherent = 5;
-        seg_count = ceil(para.Nsym/num_sym_coherent);
-        % 提前生成分段累积后的存储位置
-        [row, col] = size(ML_slow_time_doppler_aligned, 1, 2);
-        seg_coherent_acc = zeros([row, col, seg_count]);
-        for seg_idx = 1:seg_count
-            if seg_idx == seg_count
-                idx = num_sym_coherent*(seg_idx-1)+1:para.Nsym;
-                seg_coherent_acc(:,:,seg_idx) = abs(sum(ML_slow_time_doppler_aligned(:,:,idx),3)).^2./(length(idx))^2;
-            else
-                idx = num_sym_coherent*(seg_idx-1)+1:num_sym_coherent*seg_idx;
-                seg_coherent_acc(:,:,seg_idx) = abs(sum(ML_slow_time_doppler_aligned(:,:,idx),3)).^2./num_sym_coherent^2;
-            end
-        end
-        ML_value_refine_seg = sum(abs(seg_coherent_acc).^2, 3) ./ seg_count;
-        ML_value_seg_coher_tensor(:,:,dop_idx) = ML_value_refine_seg;
+        % slow_time_phase = exp(-1i * 2 * pi * Nor_doppler_Search_real(dop_idx) / (para.Nc * para.L) .* symbol_data_start);
+        % ML_slow_time_doppler_aligned =  ML_delay_aligned .* reshape(slow_time_phase, 1, 1, para.Nsym);
+        % % 相干积累
+        % ML_value_coh = abs(sum(ML_slow_time_doppler_aligned,3)).^2./para.Nsym^2;
+        % % 相干累积符号数
+        % num_sym_coherent = 5;
+        % seg_count = ceil(para.Nsym/num_sym_coherent);
+        % % 提前生成分段累积后的存储位置
+        % [row, col] = size(ML_slow_time_doppler_aligned, 1, 2);
+        % seg_coherent_acc = zeros([row, col, seg_count]);
+        % for seg_idx = 1:seg_count
+        %     if seg_idx == seg_count
+        %         idx = num_sym_coherent*(seg_idx-1)+1:para.Nsym;
+        %         seg_coherent_acc(:,:,seg_idx) = abs(sum(ML_slow_time_doppler_aligned(:,:,idx),3)).^2./(length(idx))^2;
+        %     else
+        %         idx = num_sym_coherent*(seg_idx-1)+1:num_sym_coherent*seg_idx;
+        %         seg_coherent_acc(:,:,seg_idx) = abs(sum(ML_slow_time_doppler_aligned(:,:,idx),3)).^2./num_sym_coherent^2;
+        %     end
+        % end
+        % ML_value_refine_seg = sum(abs(seg_coherent_acc).^2, 3) ./ seg_count;
+        % ML_value_seg_coher_tensor(:,:,dop_idx) = ML_value_refine_seg;
 
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
         % figure;
